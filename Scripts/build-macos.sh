@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ "$(uname -s)" == Darwin ]] || { echo "A Mac with Xcode is required." >&2; exit 1; }
+version="${HOTKEY_VERSION:-0.1.0}"
+build_dir="$(pwd)/.build"
+out="$(pwd)/dist"
+mkdir -p "$out"
+export MACOSX_DEPLOYMENT_TARGET=13.0
+for arch in arm64 x86_64; do
+  scratch="$build_dir/$arch"
+  swift build -c release --arch "$arch" --scratch-path "$scratch"
+  bin="$(swift build -c release --arch "$arch" --scratch-path "$scratch" --show-bin-path)/Hotkey"
+  cp "$bin" "$out/Hotkey-$arch"
+  lipo -verify_arch "$arch" "$out/Hotkey-$arch"
+done
+lipo -create "$out/Hotkey-arm64" "$out/Hotkey-x86_64" -output "$out/Hotkey-universal"
+lipo -verify_arch arm64 x86_64 "$out/Hotkey-universal"
+for arch in arm64 x86_64 universal; do
+  stage="$(mktemp -d)"
+  app="$stage/Hotkey.app"
+  mkdir -p "$app/Contents/MacOS"
+  cp "$out/Hotkey-$arch" "$app/Contents/MacOS/Hotkey"
+  chmod +x "$app/Contents/MacOS/Hotkey"
+  cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.shashank.hotkey</string>
+<key>CFBundleName</key><string>Hotkey</string>
+<key>CFBundleExecutable</key><string>Hotkey</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>${HOTKEY_BUILD_NUMBER:-1}</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>LSUIElement</key><true/>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+  plutil -lint "$app/Contents/Info.plist"
+  if [[ -n "${HOTKEY_SIGN_IDENTITY:-}" ]]; then
+    codesign --force --options runtime --timestamp --sign "$HOTKEY_SIGN_IDENTITY" "$app"
+  else
+    codesign --force --sign - "$app"
+  fi
+  codesign --verify --strict "$app"
+  ln -s /Applications "$stage/Applications"
+  dmg="$out/Hotkey-$version-$arch.dmg"
+  hdiutil create -ov -volname Hotkey -srcfolder "$stage" -format UDZO "$dmg"
+  if [[ -n "${HOTKEY_SIGN_IDENTITY:-}" ]]; then
+    codesign --force --timestamp --sign "$HOTKEY_SIGN_IDENTITY" "$dmg"
+    if [[ -n "${HOTKEY_NOTARY_PROFILE:-}" ]]; then
+      xcrun notarytool submit "$dmg" --keychain-profile "$HOTKEY_NOTARY_PROFILE" --wait
+      xcrun stapler staple "$dmg"
+      xcrun stapler validate "$dmg"
+    else
+      echo "Signed but not notarized: $dmg" >&2
+    fi
+  fi
+  rm -rf "$stage"
+done
+rm "$out/Hotkey-arm64" "$out/Hotkey-x86_64" "$out/Hotkey-universal"

@@ -1,0 +1,51 @@
+import Foundation
+import XCTest
+import Bindings
+
+final class ConfigurationTests: XCTestCase {
+    private func entry(_ key: UInt32 = 8, modifiers: UInt32 = 256) -> BindingEntry {
+        BindingEntry(name: "Example", target: .website(URL(string: "https://example.org")!), chord: Chord(key, modifiers))
+    }
+
+    func testDuplicateAndReservedBindings() {
+        var library = Library()
+        library.entries = [entry(), entry()]
+        XCTAssertThrowsError(try library.validated())
+        library.entries = [BindingEntry(name: "Map", target: .application("example.app"), chord: .mapShortcut)]
+        XCTAssertThrowsError(try library.validated())
+    }
+    func testAllModifierCombinationsAndExactMatching() throws {
+        let flags: [UInt32] = [256, 512, 2048, 4096]
+        var library = Library()
+        for mask in 1...15 {
+            let mods = flags.enumerated().reduce(UInt32(0)) { result, pair in
+                result | (mask & (1 << pair.offset) != 0 ? pair.element : 0)
+            }
+            library.entries.append(entry(modifiers: mods))
+        }
+        XCTAssertEqual(try library.validated().entries.count, 15)
+        XCTAssertEqual(Chord(8, 256, label: "C"), Chord(8, 256, label: "Other label"))
+    }
+    func testClearAndRoundTrip() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigurationStore(url: dir.appendingPathComponent("shortcuts.json"))
+        XCTAssertEqual(try store.load(), Library())
+        var library = Library()
+        library.entries = [entry()]
+        try store.save(library)
+        XCTAssertEqual(try store.load(), library)
+        library.entries[0].chord = nil
+        try store.save(library)
+        XCTAssertEqual(try store.load(), library)
+        try Data("invalid JSON".utf8).write(to: store.url)
+        XCTAssertThrowsError(try store.load())
+        XCTAssertEqual(try Data(contentsOf: store.url), Data("invalid JSON".utf8))
+    }
+    func testWebsiteValidation() {
+        XCTAssertNotNil(Library.website("https://github.com/user/project"))
+        XCTAssertNil(Library.website("file:///tmp/example"))
+        XCTAssertNil(Library.website("https://user:password@example.com"))
+        XCTAssertNil(Library.website("https://example.com/a b"))
+    }
+}

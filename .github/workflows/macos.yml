@@ -1,0 +1,24 @@
+name: macOS CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version && xcodebuild -version
+      - name: Test
+        run: swift test
+      - name: Package all architectures
+        run: bash Scripts/build-macos.sh
+      - name: Upload development DMGs
+        uses: actions/upload-artifact@v4
+        with:
+          name: hotkey-development-dmgs
+          path: dist/*.dmg
+          if-no-files-found: error

@@ -1,1 +1,35 @@
 # Hotkey
+
+A free, native macOS shortcut manager. macOS 13 Ventura and later, Intel and Apple Silicon.
+
+## Development milestone
+
+- Menu bar utility with optional launch at login.
+- Apps and Custom settings tabs, native system appearance.
+- Search installed apps when settings are opened. Click a field, record a modified key combination, or clear it with Delete. Valid changes persist automatically. Common shortcut overrides require confirmation.
+- Launch, focus and minimize apps (Accessibility is needed for window operations). Spaces and multiple-window behavior still require testing on real Macs.
+- Custom website, file/folder, screenshot, window and existing Apple Shortcut actions.
+- Open the Keyboard Map from the menu bar or Control + Option + Space. It groups assignments by virtual key and filters by modifiers. The initial map uses a simplified US keyboard layout; international layouts and complete function-key coverage are future work.
+- Local, versioned JSON at `~/Library/Application Support/Hotkey/shortcuts.json`. No networking, polling, external dependencies or backend.
+
+## Build and test
+
+On macOS with Xcode Command Line Tools:
+
+```sh
+swift test
+bash Scripts/build-macos.sh
+```
+
+The script builds both native CPU architectures, combines them for the Universal build, verifies them with lipo and packages three DMGs into dist/. Development builds use ad-hoc signing. Install the app from the image to test menu bar, Launch at Login and permissions using a stable bundle path. Running the Swift package executable directly is not an equivalent installation test.
+
+GitHub Actions runs the tests and builds the three development DMGs. Public distribution requires a Developer ID Application certificate and notarization. The script supports HOTKEY_SIGN_IDENTITY and HOTKEY_NOTARY_PROFILE (an already configured notarytool keychain profile). Signing credentials are not stored in Git. CI artifacts are development builds, not public releases.
+
+## Next milestones
+
+- Test launch/focus/minimize, modifier recording, accessibility, permissions, sleep/wake and login on Intel and Apple Silicon.
+- Profile startup, idle CPU/memory and trigger latency.
+- Improve layout-specific key labels and visual map, application picker, and custom action search.
+- Prototype Hyper Key, global trackpad gestures and mouse bindings on actual hardware. Raw multi-touch has OS compatibility and permission risks; no listener is implemented yet.
+- Add more system actions, keystroke remapping, scripts and multi-action workflows.
+- Developer ID signing and notarized public distribution.
