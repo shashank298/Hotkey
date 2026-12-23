@@ -2,25 +2,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo "A Mac with Xcode is required." >&2; exit 1; }
+
+mode="${1:---release}"
+if [[ $# -gt 1 || ( "$mode" != --dev && "$mode" != --release ) ]]; then
+  echo "Usage: bash Scripts/build-macos.sh [--dev|--release]" >&2
+  exit 2
+fi
+
 version="${HOTKEY_VERSION:-0.1.0}"
 build_dir="$(pwd)/.build"
 out="$(pwd)/dist"
-mkdir -p "$out"
 export MACOSX_DEPLOYMENT_TARGET=13.0
-for arch in arm64 x86_64; do
-  scratch="$build_dir/$arch"
-  swift build -c release --arch "$arch" --scratch-path "$scratch"
-  bin="$(swift build -c release --arch "$arch" --scratch-path "$scratch" --show-bin-path)/Hotkey"
-  cp "$bin" "$out/Hotkey-$arch"
-  lipo -verify_arch "$arch" "$out/Hotkey-$arch"
-done
-lipo -create "$out/Hotkey-arm64" "$out/Hotkey-x86_64" -output "$out/Hotkey-universal"
-lipo -verify_arch arm64 x86_64 "$out/Hotkey-universal"
-for arch in arm64 x86_64 universal; do
-  stage="$(mktemp -d)"
-  app="$stage/Hotkey.app"
+
+package_app() {
+  local binary="$1" app="$2"
   mkdir -p "$app/Contents/MacOS"
-  cp "$out/Hotkey-$arch" "$app/Contents/MacOS/Hotkey"
+  cp "$binary" "$app/Contents/MacOS/Hotkey"
   chmod +x "$app/Contents/MacOS/Hotkey"
   cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -38,12 +35,42 @@ for arch in arm64 x86_64 universal; do
 </dict></plist>
 PLIST
   plutil -lint "$app/Contents/Info.plist"
-  if [[ -n "${HOTKEY_SIGN_IDENTITY:-}" ]]; then
+  if [[ "$mode" == --release && -n "${HOTKEY_SIGN_IDENTITY:-}" ]]; then
     codesign --force --options runtime --timestamp --sign "$HOTKEY_SIGN_IDENTITY" "$app"
   else
     codesign --force --sign - "$app"
   fi
   codesign --verify --strict "$app"
+}
+
+if [[ "$mode" == --dev ]]; then
+  # Keep a native, incremental debug build in a stable application bundle.
+  app="$build_dir/dev/Hotkey.app"
+  if pgrep -x Hotkey >/dev/null 2>&1; then
+    echo "Quit Hotkey from the menu bar before rebuilding." >&2
+    exit 1
+  fi
+  swift build -c debug --product Hotkey
+  bin="$(swift build -c debug --show-bin-path)/Hotkey"
+  package_app "$bin" "$app"
+  echo "Development build ready. Run: open .build/dev/Hotkey.app"
+  exit 0
+fi
+
+mkdir -p "$out"
+for arch in arm64 x86_64; do
+  scratch="$build_dir/$arch"
+  swift build -c release --arch "$arch" --scratch-path "$scratch"
+  bin="$(swift build -c release --arch "$arch" --scratch-path "$scratch" --show-bin-path)/Hotkey"
+  cp "$bin" "$out/Hotkey-$arch"
+  lipo "$out/Hotkey-$arch" -verify_arch "$arch"
+done
+lipo -create "$out/Hotkey-arm64" "$out/Hotkey-x86_64" -output "$out/Hotkey-universal"
+lipo "$out/Hotkey-universal" -verify_arch arm64 x86_64
+for arch in arm64 x86_64 universal; do
+  stage="$(mktemp -d)"
+  app="$stage/Hotkey.app"
+  package_app "$out/Hotkey-$arch" "$app"
   ln -s /Applications "$stage/Applications"
   dmg="$out/Hotkey-$version-$arch.dmg"
   hdiutil create -ov -volname Hotkey -srcfolder "$stage" -format UDZO "$dmg"

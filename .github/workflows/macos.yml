@@ -14,6 +14,8 @@ jobs:
         run: swift --version && xcodebuild -version
       - name: Test
         run: swift test
+      - name: Package local debug app
+        run: bash Scripts/build-macos.sh --dev
       - name: Package all architectures
         run: bash Scripts/build-macos.sh
       - name: Upload development DMGs

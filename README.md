@@ -14,16 +14,27 @@ A free, native macOS shortcut manager. macOS 13 Ventura and later, Intel and App
 
 ## Build and test
 
-On macOS with Xcode Command Line Tools:
+### Daily development
+
+On macOS 13+ with Xcode (or compatible Xcode Command Line Tools):
 
 ```sh
 swift test
-bash Scripts/build-macos.sh
+bash Scripts/build-macos.sh --dev
+open .build/dev/Hotkey.app
+```
+
+This builds only your Mac's native architecture in debug mode, reuses SwiftPM's incremental build cache, and creates an ad-hoc signed development app at a stable path. Quit Hotkey from the menu bar before rebuilding. Reopen the app after each build; SwiftUI code changes are not hot-reloaded. The app uses the same local configuration as the release app, so avoid running both simultaneously. Accessibility or other permissions may need to be granted again after rebuilding. For source-level debugging, open Package.swift in Xcode and run the Hotkey scheme.
+
+### Release-style builds
+
+```sh
+bash Scripts/build-macos.sh --release
 ```
 
 The script builds both native CPU architectures, combines them for the Universal build, verifies them with lipo and packages three DMGs into dist/. Development builds use ad-hoc signing. Install the app from the image to test menu bar, Launch at Login and permissions using a stable bundle path. Running the Swift package executable directly is not an equivalent installation test.
 
-GitHub Actions runs the tests and builds the three development DMGs. Public distribution requires a Developer ID Application certificate and notarization. The script supports HOTKEY_SIGN_IDENTITY and HOTKEY_NOTARY_PROFILE (an already configured notarytool keychain profile). Signing credentials are not stored in Git. CI artifacts are development builds, not public releases.
+GitHub Actions runs the tests, packages the debug app, and builds the three development DMGs. Public distribution requires a Developer ID Application certificate and notarization. The script supports HOTKEY_SIGN_IDENTITY and HOTKEY_NOTARY_PROFILE (an already configured notarytool keychain profile). Signing credentials are not stored in Git. CI artifacts are development builds, not public releases.
 
 ## Next milestones
 
