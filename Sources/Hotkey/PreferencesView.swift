@@ -35,7 +35,14 @@ struct PreferencesView: View {
                 case .settings: SettingsView(model: model)
                 case .about:
                     Form {
-                        Text("Hotkey").font(.title)
+                        HStack(spacing: 12) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 64, height: 64)
+                                .accessibilityHidden(true)
+                            Text("Hotkey").font(.title)
+                        }
                         Text("Free, native shortcuts for your Mac.")
                         Text("Version " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"))
                         Link("Project on GitHub", destination: URL(string: "https://github.com/shashank298/Hotkey")!)

@@ -1,5 +1,7 @@
 # Hotkey
 
+<img src="Artwork/Hotkey.svg" alt="Hotkey logo" width="112">
+
 A free, native macOS shortcut manager. macOS 13 Ventura and later, Intel and Apple Silicon.
 
 ## Development milestone
@@ -11,6 +13,15 @@ A free, native macOS shortcut manager. macOS 13 Ventura and later, Intel and App
 - Custom website, file/folder, screenshot, window and existing Apple Shortcut actions.
 - Open the Keyboard Map from the menu bar or Control + Option + Space. It groups assignments by virtual key and filters by modifiers. The initial map uses a simplified US keyboard layout; international layouts and complete function-key coverage are future work.
 - Local, versioned JSON at `~/Library/Application Support/Hotkey/shortcuts.json`. No networking, polling, external dependencies or backend.
+
+## Brand assets
+
+- [Hotkey.svg](Artwork/Hotkey.svg): scalable, transparent app and website logo.
+- [Hotkey.png](Artwork/Hotkey.png): 1024 × 1024 transparent, lossless app icon source.
+- [MenuBar.svg](Artwork/MenuBar.svg): monochrome `⌘ H` mark for compact placements.
+- The macOS menu bar displays the same symbol using native text, adapting to the system appearance. The brand mark is not a registered shortcut.
+
+The packaging script generates the native multi-resolution ICNS from the PNG for Finder, Dock and the application bundle.
 
 ## Build and test
 

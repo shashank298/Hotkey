@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Hotkey">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#f3eee5"/>
+      <stop offset="1" stop-color="#bcb3a6"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2=".65" y2="1">
+      <stop stop-color="#fffdf8"/>
+      <stop offset="1" stop-color="#eee8dc"/>
+    </linearGradient>
+  </defs>
+  <path fill="#e8745c" d="M94 173 368 145q32-3 44 25l56 187q13 46-30 54L139 443q-39 4-53-36L45 230q-10-42 49-57Z"/>
+  <path fill="url(#body)" d="M94 159 368 131q32-3 44 25l56 187q13 46-30 54L139 429q-39 4-53-36L45 216q-10-42 49-57Z"/>
+  <path fill="url(#face)" stroke="#fffdf8" stroke-width="2" d="M129 92 358 69q37-4 51 32l40 180q9 39-30 44l-268 29q-39 4-52-33L62 154q-9-46 67-62Z"/>
+  <g transform="matrix(.98 -.1 .19 .98 145 153)" fill="none" stroke="#29282a" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M36 36V20A16 16 0 1 0 20 36H100A16 16 0 1 0 84 20V100A16 16 0 1 0 100 84H20A16 16 0 1 0 36 100Z"/>
+    <path d="M158 17v86M224 17v86M158 60h66"/>
+  </g>
+</svg>

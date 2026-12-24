@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 242 120" role="img" aria-label="Hotkey">
+  <g fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M36 36V20A16 16 0 1 0 20 36H100A16 16 0 1 0 84 20V100A16 16 0 1 0 100 84H20A16 16 0 1 0 36 100Z"/>
+    <path d="M158 17v86M224 17v86M158 60h66"/>
+  </g>
+</svg>

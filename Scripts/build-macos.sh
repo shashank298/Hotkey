@@ -14,9 +14,22 @@ build_dir="$(pwd)/.build"
 out="$(pwd)/dist"
 export MACOSX_DEPLOYMENT_TARGET=13.0
 
+# Generate the native multi-resolution icon once from the optimized brand artwork.
+icon_tmp="$(mktemp -d)"
+trap 'rm -rf "$icon_tmp"' EXIT
+iconset="$icon_tmp/Hotkey.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+  sips -z "$size" "$size" Artwork/Hotkey.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  double=$((size * 2))
+  sips -z "$double" "$double" Artwork/Hotkey.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$icon_tmp/Hotkey.icns"
+
 package_app() {
   local binary="$1" app="$2"
-  mkdir -p "$app/Contents/MacOS"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  cp "$icon_tmp/Hotkey.icns" "$app/Contents/Resources/Hotkey.icns"
   cp "$binary" "$app/Contents/MacOS/Hotkey"
   chmod +x "$app/Contents/MacOS/Hotkey"
   cat > "$app/Contents/Info.plist" <<PLIST
@@ -26,6 +39,7 @@ package_app() {
 <key>CFBundleIdentifier</key><string>com.shashank.hotkey</string>
 <key>CFBundleName</key><string>Hotkey</string>
 <key>CFBundleExecutable</key><string>Hotkey</string>
+<key>CFBundleIconFile</key><string>Hotkey.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>${HOTKEY_BUILD_NUMBER:-1}</string>

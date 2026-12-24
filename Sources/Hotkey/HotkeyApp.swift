@@ -6,7 +6,7 @@ import AppKit
 struct HotkeyApp: App {
     @StateObject private var model = HotkeyModel()
     var body: some Scene {
-        MenuBarExtra("Hotkey", systemImage: "command") {
+        MenuBarExtra {
             Button("Shortcuts…") { model.showSettings() }
             Button("Keyboard Map") { model.showMap() }
             if let message = model.message {
@@ -15,6 +15,10 @@ struct HotkeyApp: App {
             }
             Divider()
             Button("Quit Hotkey") { NSApplication.shared.terminate(nil) }
+        } label: {
+            // Native text keeps the same brand mark readable in light and dark menu bars.
+            Text("⌘ H")
+                .accessibilityLabel("Hotkey")
         }
     }
 }
