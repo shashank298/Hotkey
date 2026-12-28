@@ -119,19 +119,36 @@ final class HotkeyModel: ObservableObject {
             catch { message = error.localizedDescription }
         }
     }
+    // Let AppKit own the window's dimensions. Hosting controllers otherwise
+    // derive window constraints from their SwiftUI content, which can collapse
+    // flexible layouts (such as NavigationSplitView) to their fitting size.
+    private func makeWindow<Content: View>(
+        title: String, size: NSSize, minimumSize: NSSize, rootView: Content
+    ) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              backing: .buffered, defer: false)
+        window.title = title
+        window.isReleasedWhenClosed = false
+
+        let hosting = NSHostingController(rootView: rootView)
+        hosting.sizingOptions = []
+        window.contentViewController = hosting
+        // Set sizes after attaching the hosting controller.
+        window.contentMinSize = minimumSize
+        window.setContentSize(size)
+        window.center()
+        return window
+    }
+
     func showSettings() {
         refreshApps()
         refreshPermissions()
         if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                                  backing: .buffered, defer: false)
-            window.title = "Hotkey"
-            window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: PreferencesView(model: self))
-            window.minSize = NSSize(width: 600, height: 420)
-            window.center()
-            settingsWindow = window
+            settingsWindow = makeWindow(title: "Hotkey",
+                                        size: NSSize(width: 860, height: 560),
+                                        minimumSize: NSSize(width: 720, height: 460),
+                                        rootView: PreferencesView(model: self))
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -139,13 +156,10 @@ final class HotkeyModel: ObservableObject {
 
     func showMap() {
         if mapWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 770, height: 360),
-                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            window.title = "Keyboard Map"
-            window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: KeyboardMapView(model: self))
-            window.center()
-            mapWindow = window
+            mapWindow = makeWindow(title: "Keyboard Map",
+                                   size: NSSize(width: 800, height: 460),
+                                   minimumSize: NSSize(width: 720, height: 420),
+                                   rootView: KeyboardMapView(model: self))
         }
         NSApp.activate(ignoringOtherApps: true)
         mapWindow?.makeKeyAndOrderFront(nil)
