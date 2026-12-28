@@ -9,6 +9,7 @@ struct HotkeyApp: App {
         MenuBarExtra {
             Button("Shortcuts…") { model.showSettings() }
             Button("Keyboard Map") { model.showMap() }
+            Button("Permissions…") { model.showPermissions() }
             if let message = model.message {
                 Divider()
                 Text(message).font(.caption)

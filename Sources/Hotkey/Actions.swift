@@ -1,6 +1,7 @@
 import ApplicationServices
 import AppKit
 import Bindings
+import CoreGraphics
 import Foundation
 
 struct InstalledApp: Identifiable {
@@ -48,6 +49,9 @@ enum Actions {
         case .shortcut(let name):
             try await process("/usr/bin/shortcuts", ["run", name])
         case .screenshot(let destination):
+            guard CGPreflightScreenCaptureAccess() else {
+                throw Failure("Allow Screen Recording from Hotkey’s Permissions menu, then try again.")
+            }
             var arguments = ["-x", "-m"]
             if destination == .clipboard { arguments.append("-c") }
             else {

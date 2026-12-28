@@ -260,13 +260,77 @@ private struct SettingsView: View {
                 LabeledContent("Open Keyboard Map", value: "⌃⌥ Space")
             }
             Section("Permissions") {
-                LabeledContent("Accessibility") {
-                    if model.accessibility { Text("Granted").foregroundStyle(.secondary) }
-                    else { Button("Allow…") { model.requestAccessibility() } }
-                }
-                Text("Accessibility is needed to minimize and move other apps’ windows. Screen capture may require Screen Recording permission.").font(.caption)
+                PermissionRows(model: model)
                 Button("Refresh permissions") { model.refreshPermissions() }
             }
         }.formStyle(.grouped)
+    }
+}
+
+
+@MainActor
+private struct PermissionRows: View {
+    @ObservedObject var model: HotkeyModel
+
+    var body: some View {
+        LabeledContent {
+            if model.accessibility {
+                Label("Granted", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+            } else {
+                Button("Allow…") { model.requestAccessibility() }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Accessibility")
+                Text("Minimize, restore and move app windows.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        LabeledContent {
+            if model.screenRecording {
+                Label("Granted", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+            } else {
+                Button("Allow…") { model.requestScreenRecording() }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Screen Recording")
+                Text("Only needed for screenshot shortcuts.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        if !model.accessibility || !model.screenRecording {
+            Text("If you have already declined a request, enable Hotkey in System Settings → Privacy & Security. macOS may require you to quit and reopen Hotkey.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+@MainActor
+struct PermissionSetupView: View {
+    @ObservedObject var model: HotkeyModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Set up Hotkey").font(.title2.weight(.semibold))
+            Text("Allow the features you want to use. You can change these permissions later.")
+                .foregroundStyle(.secondary)
+            Form {
+                PermissionRows(model: model)
+            }.formStyle(.grouped)
+            HStack {
+                Button("Refresh") { model.refreshPermissions() }
+                Spacer()
+                Button(model.accessibility && model.screenRecording ? "Done" : "Continue") {
+                    model.finishPermissionSetup()
+                }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshPermissions()
+        }
     }
 }

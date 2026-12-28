@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Bindings
+import CoreGraphics
 import ServiceManagement
 import SwiftUI
 
@@ -12,6 +13,7 @@ final class HotkeyModel: ObservableObject {
     @Published private(set) var unavailable: [UUID: String] = [:]
     @Published private(set) var loginStatus = SMAppService.mainApp.status
     @Published private(set) var accessibility = AXIsProcessTrusted()
+    @Published private(set) var screenRecording = CGPreflightScreenCaptureAccess()
 
     private let hotkeys = Hotkeys()
     private var store: ConfigurationStore?
@@ -19,6 +21,8 @@ final class HotkeyModel: ObservableObject {
     private var recording = false
     private var settingsWindow: NSWindow?
     private var mapWindow: NSWindow?
+    private var permissionsWindow: NSWindow?
+    private let permissionSetupKey = "didPresentPermissionSetupV1"
 
     init() {
         do {
@@ -32,6 +36,10 @@ final class HotkeyModel: ObservableObject {
             message = "Configuration could not be loaded. The existing file has been preserved. \(error.localizedDescription)"
         }
         register(library)
+        // Start the shortcut engine first; only first-run setup opens a window.
+        DispatchQueue.main.async { [weak self] in
+            self?.showInitialPermissionsIfNeeded()
+        }
     }
 
     func refreshApps() {
@@ -165,9 +173,35 @@ final class HotkeyModel: ObservableObject {
         mapWindow?.makeKeyAndOrderFront(nil)
     }
 
+    private func showInitialPermissionsIfNeeded() {
+        guard !UserDefaults.standard.bool(forKey: permissionSetupKey) else { return }
+        refreshPermissions()
+        if !accessibility || !screenRecording {
+            showPermissions()
+        }
+        UserDefaults.standard.set(true, forKey: permissionSetupKey)
+    }
+
+    func showPermissions() {
+        refreshPermissions()
+        if permissionsWindow == nil {
+            permissionsWindow = makeWindow(title: "Hotkey Permissions",
+                                           size: NSSize(width: 520, height: 340),
+                                           minimumSize: NSSize(width: 500, height: 320),
+                                           rootView: PermissionSetupView(model: self))
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        permissionsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    func finishPermissionSetup() {
+        permissionsWindow?.close()
+    }
+
     func refreshPermissions() {
         loginStatus = SMAppService.mainApp.status
         accessibility = AXIsProcessTrusted()
+        screenRecording = CGPreflightScreenCaptureAccess()
     }
     func setLogin(_ enabled: Bool) {
         do {
@@ -177,8 +211,15 @@ final class HotkeyModel: ObservableObject {
         refreshPermissions()
     }
     func requestAccessibility() {
+        guard !AXIsProcessTrusted() else { refreshPermissions(); return }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
+        refreshPermissions()
+    }
+
+    func requestScreenRecording() {
+        guard !CGPreflightScreenCaptureAccess() else { refreshPermissions(); return }
+        _ = CGRequestScreenCaptureAccess()
         refreshPermissions()
     }
 }

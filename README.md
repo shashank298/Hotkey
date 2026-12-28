@@ -23,6 +23,17 @@ A free, native macOS shortcut manager. macOS 13 Ventura and later, Intel and App
 
 The packaging script generates the native multi-resolution ICNS from the PNG for Finder, Dock and the application bundle.
 
+## Permissions
+
+On first launch, Hotkey offers Accessibility (window controls) and Screen Recording
+(screenshot shortcuts) in a single setup window. Each permission opens its native macOS
+request when you select Allow. You can skip either permission, revisit Permissions from
+the menu bar or Settings, and refresh status after granting access. The setup window
+does not reopen automatically on later logins. macOS may require restarting Hotkey
+after a permission change. Desktop or other protected-folder access may still be
+requested by macOS when a user first uses a file action. No Input Monitoring,
+Full Disk Access or microphone access is requested.
+
 ## Build and test
 
 ### Daily development
