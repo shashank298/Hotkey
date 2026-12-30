@@ -31,7 +31,7 @@ struct ShortcutField: NSViewRepresentable {
         view.onBegin = onBegin
         view.onEnd = onEnd
         view.onChange = onChange
-        view.setShortcut(chord)
+        view.setShortcut(chord.map(display) ?? "")
     }
     static func dismantleNSView(_ view: RecordingField, coordinator: ()) { view.finish() }
 }
@@ -61,8 +61,8 @@ final class RecordingField: NSTextField {
     var onEnd: (() -> Void)?
     var onChange: ((Chord?) -> Void)?
 
-    func setShortcut(_ chord: Chord?) {
-        savedValue = chord.map(display) ?? ""
+    func setShortcut(_ value: String) {
+        savedValue = value
         if monitor == nil {
             stringValue = savedValue
             placeholderString = "Record shortcut"
