@@ -19,9 +19,11 @@ final class HotkeyModel: ObservableObject {
     private var store: ConfigurationStore?
     private var writable = false
     private var recording = false
+    private var scanningApps = false
     private var settingsWindow: NSWindow?
     private var mapWindow: NSWindow?
     private var permissionsWindow: NSWindow?
+    private let shortcutsSetupKey = "didShowShortcutsV1"
     private let permissionSetupKey = "didPresentPermissionSetupV1"
 
     init() {
@@ -36,15 +38,16 @@ final class HotkeyModel: ObservableObject {
             message = "Configuration could not be loaded. The existing file has been preserved. \(error.localizedDescription)"
         }
         register(library)
-        // Start the shortcut engine first; only first-run setup opens a window.
-        DispatchQueue.main.async { [weak self] in
-            self?.showInitialPermissionsIfNeeded()
-        }
     }
 
     func refreshApps() {
         // Called on opening settings, never during login.
-        apps = InstalledApps.list()
+        guard !scanningApps else { return }
+        scanningApps = true
+        Task {
+            apps = await Task.detached(priority: .userInitiated) { InstalledApps.list() }.value
+            scanningApps = false
+        }
     }
 
     func beginRecording() {
@@ -173,7 +176,14 @@ final class HotkeyModel: ObservableObject {
         mapWindow?.makeKeyAndOrderFront(nil)
     }
 
-    private func showInitialPermissionsIfNeeded() {
+    func presentFirstLaunch() {
+        // Earlier builds showed permissions alone. Give existing testers
+        // one introduction to Shortcuts without repeating permission requests.
+        if !UserDefaults.standard.bool(forKey: shortcutsSetupKey) {
+            showSettings()
+            UserDefaults.standard.set(true, forKey: shortcutsSetupKey)
+        }
+        // Open setup in front so dismissing it leaves Shortcuts visible.
         guard !UserDefaults.standard.bool(forKey: permissionSetupKey) else { return }
         refreshPermissions()
         if !accessibility || !screenRecording {
