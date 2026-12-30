@@ -370,20 +370,38 @@ private struct PermissionRows: View {
 @MainActor
 struct PermissionSetupView: View {
     @ObservedObject var model: HotkeyModel
+    @State private var launchAtLogin = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Set up Hotkey").font(.title2.weight(.semibold))
+            Text(model.settingUp ? "Set up Hotkey" : "Permissions").font(.title2.weight(.semibold))
             Text("Allow the features you want to use. You can change these permissions later.")
                 .foregroundStyle(.secondary)
             Form {
+                if model.settingUp {
+                    Section {
+                        if model.loginStatus == .requiresApproval {
+                            Button("Approve launch at login in System Settings") {
+                                SMAppService.openSystemSettingsLoginItems()
+                            }
+                        } else {
+                            Toggle(isOn: $launchAtLogin) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Launch at login")
+                                    Text("Start quietly in the menu bar so your shortcuts work after a restart.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
                 PermissionRows(model: model)
             }.formStyle(.grouped)
             HStack {
                 Button("Refresh") { model.refreshPermissions() }
                 Spacer()
-                Button(model.accessibility && model.screenRecording ? "Done" : "Continue") {
-                    model.finishPermissionSetup()
+                Button(model.settingUp ? "Continue" : "Done") {
+                    model.finishPermissionSetup(launchAtLogin: launchAtLogin)
                 }.keyboardShortcut(.defaultAction)
             }
         }

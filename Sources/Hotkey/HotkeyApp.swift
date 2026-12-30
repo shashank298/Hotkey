@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Carbon
 
 @main
 @MainActor
@@ -21,11 +22,16 @@ private final class HotkeyDelegate: NSObject, NSApplicationDelegate {
     lazy var model = HotkeyModel()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        model.presentFirstLaunch()
+        // Read the launch event here, before AppKit finishes dispatching it.
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let source = event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+        let login = event?.eventID == AEEventID(kAEOpenApplication)
+            && source == OSType(keyAELaunchedAsLogInItem)
+        model.launch(atLogin: login)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        model.showSettings()
+        model.launch(atLogin: false)
         return false
     }
 }

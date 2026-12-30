@@ -25,7 +25,13 @@ The packaging script generates the native multi-resolution ICNS from the PNG for
 
 ## Permissions
 
-On first launch, Hotkey offers Accessibility (window controls) and Screen Recording
+On the first manual launch after this update, Launch at login is preselected.
+Continue applies the choice and opens Shortcuts. Closing setup leaves login
+registration unchanged and offers setup again on the next manual launch.
+Subsequent manual launches open Shortcuts. Login launches register shortcuts
+and stay in the menu bar without opening windows. Change this in Settings → General.
+
+Hotkey offers Accessibility (window controls) and Screen Recording
 (screenshot shortcuts) in a single setup window. Each permission opens its native macOS
 request when you select Allow. You can skip either permission, revisit Permissions from
 the menu bar or Settings, and refresh status after granting access. The setup window

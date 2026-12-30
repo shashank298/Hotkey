@@ -23,8 +23,8 @@ final class HotkeyModel: ObservableObject {
     private var settingsWindow: NSWindow?
     private var mapWindow: NSWindow?
     private var permissionsWindow: NSWindow?
-    private let shortcutsSetupKey = "didShowShortcutsV1"
-    private let permissionSetupKey = "didPresentPermissionSetupV1"
+    private let setupKey = "completedLoginSetupV1"
+    @Published private(set) var settingUp = false
 
     init() {
         do {
@@ -176,36 +176,46 @@ final class HotkeyModel: ObservableObject {
         mapWindow?.makeKeyAndOrderFront(nil)
     }
 
-    func presentFirstLaunch() {
-        // Earlier builds showed permissions alone. Give existing testers
-        // one introduction to Shortcuts without repeating permission requests.
-        if !UserDefaults.standard.bool(forKey: shortcutsSetupKey) {
-            showSettings()
-            UserDefaults.standard.set(true, forKey: shortcutsSetupKey)
-        }
-        // Open setup in front so dismissing it leaves Shortcuts visible.
-        guard !UserDefaults.standard.bool(forKey: permissionSetupKey) else { return }
-        refreshPermissions()
-        if !accessibility || !screenRecording {
+    func launch(atLogin: Bool) {
+        // The model has already registered saved shortcuts, including at login.
+        switch LaunchMode(atLogin: atLogin, completedSetup: UserDefaults.standard.bool(forKey: setupKey)) {
+        case .background: return
+        case .shortcuts: showSettings()
+        case .setup:
+            settingUp = true
             showPermissions()
         }
-        UserDefaults.standard.set(true, forKey: permissionSetupKey)
     }
 
     func showPermissions() {
         refreshPermissions()
         if permissionsWindow == nil {
             permissionsWindow = makeWindow(title: "Hotkey Permissions",
-                                           size: NSSize(width: 520, height: 340),
-                                           minimumSize: NSSize(width: 500, height: 320),
+                                           size: NSSize(width: 530, height: 440),
+                                           minimumSize: NSSize(width: 500, height: 380),
                                            rootView: PermissionSetupView(model: self))
         }
         NSApp.activate(ignoringOtherApps: true)
         permissionsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    func finishPermissionSetup() {
+    func finishPermissionSetup(launchAtLogin: Bool) {
+        let initial = settingUp
+        if initial {
+            refreshPermissions()
+            if launchAtLogin && loginStatus == .notRegistered {
+                setLogin(true)
+            } else if !launchAtLogin && loginStatus == .enabled {
+                setLogin(false)
+            }
+            if launchAtLogin && loginStatus == .requiresApproval {
+                message = "Approve Hotkey in System Settings → General → Login Items."
+            }
+            UserDefaults.standard.set(true, forKey: setupKey)
+            settingUp = false
+        }
         permissionsWindow?.close()
+        if initial { showSettings() }
     }
 
     func refreshPermissions() {
