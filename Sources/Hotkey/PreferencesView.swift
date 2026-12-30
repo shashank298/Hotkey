@@ -19,14 +19,17 @@ private enum Pane: String, CaseIterable, Identifiable {
 struct PreferencesView: View {
     @ObservedObject var model: HotkeyModel
     @State private var pane: Pane? = .shortcuts
+    @State private var columns: NavigationSplitViewVisibility = .all
+
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             List(Pane.allCases, selection: $pane) { pane in
                 Label(pane.rawValue, systemImage: pane.icon).tag(pane)
             }
             .listStyle(.sidebar)
             .navigationTitle("Hotkey")
             .navigationSplitViewColumnWidth(min: 150, ideal: 170)
+            .modifier(RemoveDefaultSidebarToggle())
         } detail: {
             VStack(alignment: .leading, spacing: 12) {
                 switch pane ?? .shortcuts {
@@ -59,8 +62,35 @@ struct PreferencesView: View {
             }
             .padding(16)
         }
+        // Keep the control in the window toolbar even when the sidebar is hidden.
+        .toolbar {
+            if #available(macOS 14.0, *) {
+                ToolbarItem(placement: .navigation) {
+                    Button {
+                        withAnimation {
+                            columns = columns == .detailOnly ? .all : .detailOnly
+                        }
+                    } label: {
+                        Image(systemName: "sidebar.left")
+                    }
+                    .help(columns == .detailOnly ? "Show Sidebar" : "Hide Sidebar")
+                    .accessibilityLabel(columns == .detailOnly ? "Show Sidebar" : "Hide Sidebar")
+                }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
+        }
+    }
+}
+
+private struct RemoveDefaultSidebarToggle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 14.0, *) {
+            content.toolbar(removing: .sidebarToggle)
+        } else {
+            // Ventura provides its own toggle and cannot remove it via SwiftUI.
+            content
         }
     }
 }
