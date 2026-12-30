@@ -14,8 +14,14 @@ struct ShortcutField: NSViewRepresentable {
         let view = RecordingField()
         view.font = .systemFont(ofSize: NSFont.systemFontSize)
         view.alignment = .center
-        view.isEditable = false
-        view.isSelectable = false
+        view.isEditable = true
+        view.isSelectable = true
+        view.isEnabled = true
+        view.drawsBackground = true
+        view.backgroundColor = .textBackgroundColor
+        view.focusRingType = .exterior
+        view.setAccessibilityLabel("Keyboard shortcut")
+        view.toolTip = "Press a modifier and a key. Delete clears. Escape cancels."
         view.isBordered = true
         view.isBezeled = true
         view.bezelStyle = .roundedBezel
@@ -25,7 +31,7 @@ struct ShortcutField: NSViewRepresentable {
         view.onBegin = onBegin
         view.onEnd = onEnd
         view.onChange = onChange
-        if !view.recording { view.stringValue = chord.map(display) ?? ""; view.placeholderString = "Record shortcut" }
+        view.setShortcut(chord)
     }
     static func dismantleNSView(_ view: RecordingField, coordinator: ()) { view.finish() }
 }
@@ -47,59 +53,107 @@ func carbonFlags(_ flags: NSEvent.ModifierFlags) -> UInt32 {
     return result
 }
 
+@MainActor
 final class RecordingField: NSTextField {
-    var recording = false
+    private var savedValue = ""
+    private var monitor: Any?
     var onBegin: (() -> Void)?
     var onEnd: (() -> Void)?
     var onChange: ((Chord?) -> Void)?
-    override var acceptsFirstResponder: Bool { true }
-    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+
+    func setShortcut(_ chord: Chord?) {
+        savedValue = chord.map(display) ?? ""
+        if monitor == nil {
+            stringValue = savedValue
+            placeholderString = "Record shortcut"
+        }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        startRecording()
+    }
+
     override func becomeFirstResponder() -> Bool {
-        guard !recording else { return true }
-        recording = true
-        stringValue = ""
-        placeholderString = "Press keys"
-        onBegin?()
+        guard super.becomeFirstResponder() else { return false }
+        startRecording()
         return true
     }
-    override func resignFirstResponder() -> Bool { finish(); return true }
+
+    private func startRecording() {
+        guard monitor == nil, let window, let editor = currentEditor() else { return }
+        editor.string = ""
+        placeholderString = "Press shortcut…"
+        // AppKit sends keystrokes to a shared field editor. Intercept them before
+        // menu commands, only while this specific input owns that editor.
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .leftMouseDown {
+                if event.window !== self.window || !self.bounds.contains(self.convert(event.locationInWindow, from: nil)) {
+                    self.finish()
+                }
+                return event
+            }
+            guard event.window === self.window, let editor = self.currentEditor(),
+                  self.window?.firstResponder === editor else { return event }
+            let flags = carbonFlags(event.modifierFlags)
+            if event.type == .flagsChanged {
+                editor.string = Chord(0, flags).modifierLabel
+                return event
+            }
+            if event.keyCode == 48 && (flags == 0 || flags == UInt32(shiftKey)) {
+                return event // Preserve native Tab and Shift-Tab navigation.
+            }
+            if !event.isARepeat { self.capture(event, flags: flags) }
+            return nil
+        }
+        guard monitor != nil else { finish(); return }
+        NotificationCenter.default.addObserver(self, selector: #selector(windowLostFocus(_:)),
+            name: NSWindow.didResignKeyNotification, object: window)
+        onBegin?()
+    }
+
+    @objc private func windowLostFocus(_ notification: Notification) { finish() }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        finish()
+    }
+
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil { finish() }
+        if newWindow !== window { finish() }
         super.viewWillMove(toWindow: newWindow)
     }
+
     func finish() {
-        guard recording else { return }
-        recording = false
+        guard let token = monitor else { return }
+        monitor = nil
+        NSEvent.removeMonitor(token)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+        _ = abortEditing()
+        stringValue = savedValue
+        placeholderString = "Record shortcut"
         onEnd?()
     }
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard recording, window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
-        keyDown(with: event)
-        return true
-    }
-    override func keyDown(with event: NSEvent) {
-        guard recording, !event.isARepeat else { return }
-        let flags = carbonFlags(event.modifierFlags)
+
+    private func capture(_ event: NSEvent, flags: UInt32) {
         let code = UInt32(event.keyCode)
-        if flags == 0 && code == 53 {
-            window?.makeFirstResponder(nil)
+        if flags == 0 {
+            switch code {
+            case 53: finish()
+            case 51, 117:
+                finish()
+                onChange?(nil)
+            default: currentEditor()?.string = "Add a modifier"
+            }
             return
         }
-        if flags == 0 && (code == 51 || code == 117) {
-            finish()
-            onChange?(nil)
-            window?.makeFirstResponder(nil)
-            return
-        }
-        guard flags != 0 else { NSSound.beep(); return }
         let label = keyLabel(code)
-        let character = event.charactersIgnoringModifiers ?? label
-        guard ShortcutConfirmation.allowSave(key: character, modifiers: event.modifierFlags) else {
-            window?.makeFirstResponder(nil)
-            return
-        }
+        let key = event.charactersIgnoringModifiers ?? label
         finish()
+        guard ShortcutConfirmation.allowSave(key: key, modifiers: event.modifierFlags) else { return }
         onChange?(Chord(code, flags, label: label))
-        window?.makeFirstResponder(nil)
     }
 }
