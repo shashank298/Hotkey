@@ -65,6 +65,62 @@ struct PreferencesView: View {
     }
 }
 
+// Serialize uncached lookups off the main actor. A fast scroll can cancel
+// queued requests before they touch the filesystem.
+private actor AppIconCache {
+    static let shared = AppIconCache()
+    private let images = NSCache<NSString, CGImage>()
+
+    private init() {
+        images.countLimit = 128
+        images.totalCostLimit = 4 * 1024 * 1024
+    }
+
+    func icon(for path: String) -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        let key = path as NSString
+        if let cached = images.object(forKey: key) { return cached }
+        let icon = NSWorkspace.shared.icon(forFile: path)
+        let pixels = 52
+        let bounds = CGRect(x: 0, y: 0, width: pixels, height: pixels)
+        var rect = bounds
+        guard let source = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+              !Task.isCancelled,
+              let context = CGContext(data: nil, width: pixels, height: pixels,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.interpolationQuality = .high
+        context.draw(source, in: bounds)
+        guard let thumbnail = context.makeImage() else { return nil }
+        images.setObject(thumbnail, forKey: key, cost: thumbnail.bytesPerRow * thumbnail.height)
+        return thumbnail
+    }
+}
+
+private struct AppRowIcon: View {
+    let path: String
+    @State private var thumbnail: CGImage?
+
+    var body: some View {
+        Group {
+            if let thumbnail {
+                Image(decorative: thumbnail, scale: 2).resizable()
+            } else {
+                Color.clear
+            }
+        }
+        .frame(width: 26, height: 26)
+        .accessibilityHidden(true)
+        .task(id: path) {
+            let result = await AppIconCache.shared.icon(for: path)
+            guard !Task.isCancelled else { return }
+            thumbnail = result
+        }
+    }
+}
+
 private struct ShortcutsView: View {
     @ObservedObject var model: HotkeyModel
     @State private var custom = false
@@ -72,7 +128,8 @@ private struct ShortcutsView: View {
     @State private var adding = false
 
     private var matchingApps: [InstalledApp] {
-        model.apps.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+        if search.isEmpty { return model.apps }
+        return model.apps.filter { $0.name.localizedCaseInsensitiveContains(search) }
     }
     private var customEntries: [BindingEntry] {
         model.library.entries.filter {
@@ -106,12 +163,15 @@ private struct ShortcutsView: View {
                     }
                     if customEntries.isEmpty { Text("Add an action to create a shortcut.").foregroundStyle(.secondary) }
                 } else {
+                    let installedIDs = Set(model.apps.map(\.id))
+                    let bindings = model.library.entries.reduce(into: [String: BindingEntry]()) { result, entry in
+                        if case .application(let id) = entry.target { result[id] = entry }
+                    }
                     ForEach(matchingApps) { app in
-                        let entry = model.library.entries.first { $0.target == .application(app.id) }
+                        let entry = bindings[app.id]
                         HStack {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
-                                .resizable().frame(width: 26, height: 26)
-                            Text(app.name)
+                            AppRowIcon(path: app.url.path)
+                            Text(app.name).lineLimit(1)
                             Spacer()
                             ShortcutField(chord: entry?.chord, onBegin: model.beginRecording,
                                           onEnd: model.endRecording, onChange: { model.assign(app: app, chord: $0) })
@@ -121,7 +181,7 @@ private struct ShortcutsView: View {
                     }
                     ForEach(model.library.entries.filter { entry in
                         guard case .application(let id) = entry.target else { return false }
-                        return !model.apps.contains(where: { $0.id == id }) &&
+                        return !installedIDs.contains(id) &&
                             (search.isEmpty || entry.name.localizedCaseInsensitiveContains(search))
                     }) { entry in
                         HStack {
