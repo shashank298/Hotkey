@@ -3,7 +3,7 @@ import SwiftUI
 import Bindings
 import ServiceManagement
 
-private enum Pane: String, CaseIterable, Identifiable {
+enum Pane: String, CaseIterable, Identifiable {
     case shortcuts = "Shortcuts", map = "Keyboard Map", settings = "Settings", about = "About"
     var id: Self { self }
     var icon: String {
@@ -18,21 +18,24 @@ private enum Pane: String, CaseIterable, Identifiable {
 @MainActor
 struct PreferencesView: View {
     @ObservedObject var model: HotkeyModel
-    @State private var pane: Pane? = .shortcuts
     @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            List(Pane.allCases, selection: $pane) { pane in
-                Label(pane.rawValue, systemImage: pane.icon).tag(pane)
+            VStack(spacing: 4) {
+                sidebarItem(.shortcuts)
+                sidebarItem(.map)
+                Spacer()
+                sidebarItem(.settings)
+                sidebarItem(.about)
             }
-            .listStyle(.sidebar)
+            .padding(10)
             .navigationTitle("Hotkey")
-            .navigationSplitViewColumnWidth(min: 150, ideal: 170)
+            .navigationSplitViewColumnWidth(min: 178, ideal: 190, max: 220)
             .modifier(RemoveDefaultSidebarToggle())
         } detail: {
             VStack(alignment: .leading, spacing: 12) {
-                switch pane ?? .shortcuts {
+                switch model.pane {
                 case .shortcuts: ShortcutsView(model: model)
                 case .map: KeyboardMapView(model: model)
                 case .settings: SettingsView(model: model)
@@ -72,15 +75,50 @@ struct PreferencesView: View {
                         }
                     } label: {
                         Image(systemName: "sidebar.left")
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .help(columns == .detailOnly ? "Show Sidebar" : "Hide Sidebar")
                     .accessibilityLabel(columns == .detailOnly ? "Show Sidebar" : "Hide Sidebar")
                 }
+                .withoutSidebarBackground()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
         }
+    }
+
+    private func sidebarItem(_ pane: Pane) -> some View {
+        Button { model.pane = pane } label: {
+            HStack(spacing: 9) {
+                Image(systemName: pane.icon).frame(width: 20)
+                Text(pane.rawValue).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(model.pane == pane ? Color.accentColor.opacity(0.28) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(model.pane == pane ? .isSelected : [])
+    }
+}
+
+private extension ToolbarContent {
+    @ToolbarContentBuilder
+    func withoutSidebarBackground() -> some ToolbarContent {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            self.sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }
 
@@ -106,11 +144,12 @@ private actor AppIconCache {
         images.totalCostLimit = 4 * 1024 * 1024
     }
 
-    func icon(for path: String) -> CGImage? {
+    func icon(for bundleID: String, path: String? = nil) -> CGImage? {
         guard !Task.isCancelled else { return nil }
-        let key = path as NSString
+        let key = bundleID as NSString
         if let cached = images.object(forKey: key) { return cached }
-        let icon = NSWorkspace.shared.icon(forFile: path)
+        guard let file = path ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path else { return nil }
+        let icon = NSWorkspace.shared.icon(forFile: file)
         let pixels = 52
         let bounds = CGRect(x: 0, y: 0, width: pixels, height: pixels)
         var rect = bounds
@@ -129,8 +168,9 @@ private actor AppIconCache {
     }
 }
 
-private struct AppRowIcon: View {
-    let path: String
+struct AppRowIcon: View {
+    let bundleID: String
+    var path: String? = nil
     @State private var thumbnail: CGImage?
 
     var body: some View {
@@ -138,13 +178,13 @@ private struct AppRowIcon: View {
             if let thumbnail {
                 Image(decorative: thumbnail, scale: 2).resizable()
             } else {
-                Color.clear
+                Image(systemName: "app").foregroundStyle(.secondary)
             }
         }
-        .frame(width: 26, height: 26)
         .accessibilityHidden(true)
-        .task(id: path) {
-            let result = await AppIconCache.shared.icon(for: path)
+        .task(id: bundleID) {
+            thumbnail = nil
+            let result = await AppIconCache.shared.icon(for: bundleID, path: path)
             guard !Task.isCancelled else { return }
             thumbnail = result
         }
@@ -157,83 +197,109 @@ private struct ShortcutsView: View {
     @State private var search = ""
     @State private var adding = false
 
-    private var matchingApps: [InstalledApp] {
-        if search.isEmpty { return model.apps }
-        return model.apps.filter { $0.name.localizedCaseInsensitiveContains(search) }
+    private func matches(_ name: String) -> Bool {
+        search.isEmpty || name.localizedCaseInsensitiveContains(search)
     }
-    private var customEntries: [BindingEntry] {
-        model.library.entries.filter {
-            if case .application = $0.target { return false }
-            return search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
-        }
-    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Shortcuts").font(.title2.weight(.semibold))
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Picker("", selection: $custom) { Text("Apps").tag(false); Text("Custom").tag(true) }
+                Text("Shortcuts").font(.title2.weight(.semibold))
+                Spacer()
+                TextField(custom ? "Search shortcuts" : "Search apps", text: $search)
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: 210)
+            }
+            HStack {
+                Picker("Category", selection: $custom) { Text("Apps").tag(false); Text("Custom").tag(true) }
                     .pickerStyle(.segmented).labelsHidden().frame(width: 150)
                 Spacer()
-                TextField(custom ? "Search shortcuts" : "Search apps", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 210)
                 if custom { Button { adding = true } label: { Label("Add", systemImage: "plus") } }
             }
-            List {
-                if custom {
-                    ForEach(customEntries) { entry in
-                        HStack {
-                            Image(systemName: symbol(entry.target)).frame(width: 26)
-                            Text(entry.name)
-                            Spacer()
-                            ShortcutField(chord: entry.chord, onBegin: model.beginRecording,
-                                          onEnd: model.endRecording, onChange: { model.assign(entry: entry, chord: $0) })
-                                .frame(width: 145, height: 24)
-                            warning(entry)
-                        }
-                        .contextMenu { Button("Remove", role: .destructive) { model.remove(entry) } }
-                    }
-                    if customEntries.isEmpty { Text("Add an action to create a shortcut.").foregroundStyle(.secondary) }
-                } else {
-                    let installedIDs = Set(model.apps.map(\.id))
-                    let bindings = model.library.entries.reduce(into: [String: BindingEntry]()) { result, entry in
-                        if case .application(let id) = entry.target { result[id] = entry }
-                    }
-                    ForEach(matchingApps) { app in
-                        let entry = bindings[app.id]
-                        HStack {
-                            AppRowIcon(path: app.url.path)
-                            Text(app.name).lineLimit(1)
-                            Spacer()
-                            ShortcutField(chord: entry?.chord, onBegin: model.beginRecording,
-                                          onEnd: model.endRecording, onChange: { model.assign(app: app, chord: $0) })
-                                .frame(width: 145, height: 24)
-                            if let entry { warning(entry) }
-                        }
-                    }
-                    ForEach(model.library.entries.filter { entry in
-                        guard case .application(let id) = entry.target else { return false }
-                        return !installedIDs.contains(id) &&
-                            (search.isEmpty || entry.name.localizedCaseInsensitiveContains(search))
-                    }) { entry in
-                        HStack {
-                            Image(systemName: "app.dashed")
-                            Text(entry.name + " (not installed)").foregroundStyle(.secondary)
-                            Spacer()
-                            ShortcutField(chord: entry.chord, onBegin: model.beginRecording,
-                                          onEnd: model.endRecording, onChange: { model.assign(entry: entry, chord: $0) })
-                                .frame(width: 145, height: 24)
-                        }
-                    }
-                }
-            }.listStyle(.inset(alternatesRowBackgrounds: false))
-            Text("Click to record. Press Delete to clear.").font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if custom { customSection } else { appSections }
+                }.padding(.horizontal, 3)
+            }
+        }
+        .onAppear { model.refreshApps() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if !custom { model.refreshApps() }
         }
         .sheet(isPresented: $adding) { AddActionView(model: model) }
         .onChange(of: custom) { _ in search = "" }
     }
-    @ViewBuilder private func warning(_ entry: BindingEntry) -> some View {
-        if let warning = model.unavailable[entry.id] {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(warning)
+
+    @ViewBuilder private var customSection: some View {
+        let entries = model.library.entries.filter {
+            if case .application = $0.target { return false }
+            return matches($0.name)
         }
+        if entries.isEmpty {
+            Text(search.isEmpty ? "Add an action to create a shortcut." : "No matching shortcuts.")
+                .foregroundStyle(.secondary)
+        }
+        ForEach(entries) { entry in
+            entryRow(entry)
+                .contextMenu { Button("Remove", role: .destructive) { model.remove(entry) } }
+        }
+    }
+
+    @ViewBuilder private var appSections: some View {
+        let installed = Set(model.apps.map(\.id))
+        let assigned = model.library.entries.filter {
+            if case .application = $0.target { return true }
+            return false
+        }
+        let ids = Set(assigned.compactMap { entry -> String? in
+            if case .application(let id) = entry.target { return id }
+            return nil
+        })
+        let visible = assigned.filter { matches($0.name) }
+        let other = model.apps.filter {
+            !ids.contains($0.id) && (!search.isEmpty || !$0.hiddenByDefault) && matches($0.name)
+        }
+        if !visible.isEmpty {
+            Text("Assigned").font(.headline).padding(.bottom, 8)
+            ForEach(visible) { entry in
+                if case .application(let id) = entry.target {
+                    entryRow(entry, missing: !installed.isEmpty && !installed.contains(id))
+                }
+            }
+        }
+        if !other.isEmpty {
+            Text(visible.isEmpty ? "Applications" : "Other Applications")
+                .font(.headline).padding(.top, visible.isEmpty ? 0 : 20).padding(.bottom, 8)
+            ForEach(other) { app in
+                HStack(spacing: 10) {
+                    AppRowIcon(bundleID: app.id, path: app.url.path).frame(width: 24, height: 24)
+                    Text(app.name).lineLimit(1)
+                    Spacer()
+                    ShortcutInput(model: model, chord: nil) { model.assign(app: app, chord: $0) }
+                }.shortcutRow()
+            }
+        } else if visible.isEmpty && !search.isEmpty {
+            Text("No matching apps.").foregroundStyle(.secondary)
+        }
+    }
+
+    private func entryRow(_ entry: BindingEntry, missing: Bool = false) -> some View {
+        HStack(spacing: 10) {
+            MapIcon(entry: entry).frame(width: 24, height: 24)
+            Text(entry.name + (missing ? " (not installed)" : "")).lineLimit(1)
+            Spacer()
+            if let warning = model.unavailable[entry.id] {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(warning)
+            }
+            ShortcutInput(model: model, chord: entry.chord) { model.assign(entry: entry, chord: $0) }
+        }.shortcutRow()
+    }
+}
+
+extension View {
+    func shortcutRow() -> some View {
+        padding(.horizontal, 12).frame(minHeight: 43)
+            .background(.primary.opacity(0.045))
+            .overlay(alignment: .bottom) { Divider().padding(.leading, 46) }
     }
 }
 func symbol(_ target: Target) -> String {
@@ -273,6 +339,8 @@ private struct AddActionView: View {
                 case .website:
                     TextField("URL", text: $url, prompt: Text("https://example.com"))
                     TextField("Name (optional)", text: $name)
+                    Text("Hotkey requests the site’s icon once when you save.")
+                        .font(.caption).foregroundStyle(.secondary)
                 case .file:
                     HStack {
                         Text(selected?.lastPathComponent ?? "Select a file or folder")

@@ -4,10 +4,11 @@ import Bindings
 import CoreGraphics
 import Foundation
 
-struct InstalledApp: Identifiable {
+struct InstalledApp: Identifiable, Equatable {
     let id: String
     let name: String
     let url: URL
+    let hiddenByDefault: Bool
 }
 
 enum InstalledApps {
@@ -27,7 +28,11 @@ enum InstalledApps {
                 guard let bundle = Bundle(url: url), let id = bundle.bundleIdentifier,
                       id != Bundle.main.bundleIdentifier, apps[id] == nil else { continue }
                 let name = FileManager.default.displayName(atPath: url.path)
-                apps[id] = InstalledApp(id: id, name: name, url: url)
+                let helper = (bundle.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool == true)
+                    || (bundle.object(forInfoDictionaryKey: "LSUIElement") as? Bool == true)
+                    || (url.path.hasPrefix("/System/Library/CoreServices/") && id != "com.apple.finder"
+                        && !url.path.hasPrefix("/System/Library/CoreServices/Applications/"))
+                apps[id] = InstalledApp(id: id, name: name, url: url, hiddenByDefault: helper)
             }
         }
         return apps.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -76,19 +81,22 @@ enum Actions {
                 }
                 if !changed { throw Failure("This application has no windows that can be minimized.") }
             } else {
-                running.unhide()
-                if AXIsProcessTrusted() {
-                    let windows = windowsFor(running)
+                if running.isHidden { running.unhide() }
+                let windows = AXIsProcessTrusted() ? windowsFor(running) : []
+                if !windows.isEmpty {
+                    var restored = true
                     // Restore only if all windows were minimized.
-                    if !windows.isEmpty && windows.allSatisfy({ isMinimized($0) }), let first = windows.first {
-                        AXUIElementSetAttributeValue(first, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
-                        AXUIElementPerformAction(first, kAXRaiseAction as CFString)
+                    if windows.allSatisfy({ isMinimized($0) }), let first = windows.first {
+                        restored = AXUIElementSetAttributeValue(first, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success
+                        if restored { AXUIElementPerformAction(first, kAXRaiseAction as CFString) }
                     }
+                    if restored && running.activate(options: [.activateIgnoringOtherApps]) { return }
                 }
-                running.activate(options: [.activateIgnoringOtherApps])
-                // Launch Services also handles reopening apps whose windows were closed.
+                // Reopen closed windows, or let Launch Services handle inaccessible apps.
                 if let url = running.bundleURL {
                     _ = try await NSWorkspace.shared.openApplication(at: url, configuration: .init())
+                } else {
+                    running.activate(options: [.activateIgnoringOtherApps])
                 }
             }
         } else {

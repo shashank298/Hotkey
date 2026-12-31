@@ -49,3 +49,42 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertNil(Library.website("https://example.com/a b"))
     }
 }
+
+extension ConfigurationTests {
+    func testMovingOneShortcutLeavesOtherRegistrationsAlone() {
+        var previous = Library()
+        previous.entries = [entry(8), entry(9)]
+        var next = previous
+        next.entries[0].chord = Chord(10, 256)
+        let delta = RegistrationDelta(previous: previous, next: next)
+        XCTAssertEqual(delta.added, [next.entries[0]])
+        XCTAssertEqual(delta.removed, [Chord(8, 256)])
+        XCTAssertEqual(delta.changedIDs, [previous.entries[0].id])
+        XCTAssertTrue(delta.updated.isEmpty)
+    }
+
+    func testReusingAChordReplacesOnlyItsCallback() {
+        var previous = Library()
+        previous.entries = [entry()]
+        var next = Library()
+        next.entries = [entry()]
+        let delta = RegistrationDelta(previous: previous, next: next)
+        XCTAssertEqual(delta.updated, next.entries)
+        XCTAssertTrue(delta.added.isEmpty)
+        XCTAssertTrue(delta.removed.isEmpty)
+        XCTAssertEqual(delta.changedIDs, [previous.entries[0].id, next.entries[0].id])
+    }
+
+    func testClearingShortcutAndReorderingRows() {
+        var previous = Library()
+        previous.entries = [entry(8), entry(9)]
+        var next = previous
+        next.entries.reverse()
+        XCTAssertTrue(RegistrationDelta(previous: previous, next: next).changedIDs.isEmpty)
+        next.entries[0].chord = nil
+        let delta = RegistrationDelta(previous: previous, next: next)
+        XCTAssertEqual(delta.removed, [Chord(9, 256)])
+        XCTAssertTrue(delta.added.isEmpty)
+        XCTAssertTrue(delta.updated.isEmpty)
+    }
+}

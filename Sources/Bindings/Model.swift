@@ -109,3 +109,40 @@ public struct Failure: LocalizedError {
     public let errorDescription: String?
     public init(_ message: String) { errorDescription = message }
 }
+
+// Compare physical chords, ignoring presentation labels. A replacement that
+// reuses a live chord only needs a new callback, not another Carbon registration.
+public struct RegistrationDelta {
+    public let added: [BindingEntry]
+    public let removed: Set<Chord>
+    public let updated: [BindingEntry]
+    public let changedIDs: Set<UUID>
+
+    public init(previous: Library, next: Library) {
+        var before = [Chord: BindingEntry]()
+        for entry in previous.entries {
+            if let key = entry.chord { before[key] = entry }
+        }
+        var additions = [BindingEntry]()
+        var updates = [BindingEntry]()
+        var changed = Set<UUID>()
+        for entry in next.entries {
+            guard let key = entry.chord else { continue }
+            if let old = before.removeValue(forKey: key) {
+                if old != entry {
+                    updates.append(entry)
+                    changed.insert(old.id)
+                    changed.insert(entry.id)
+                }
+            } else {
+                additions.append(entry)
+                changed.insert(entry.id)
+            }
+        }
+        changed.formUnion(before.values.map(\.id))
+        added = additions
+        removed = Set(before.keys)
+        updated = updates
+        changedIDs = changed
+    }
+}

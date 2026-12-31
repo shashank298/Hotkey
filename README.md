@@ -8,11 +8,12 @@ A free, native macOS shortcut manager. macOS 13 Ventura and later, Intel and App
 
 - Menu bar utility with optional launch at login.
 - Apps and Custom settings tabs, native system appearance.
-- Search installed apps when settings are opened. Click a field, record a modified key combination, or clear it with Delete. Valid changes persist automatically. Common shortcut overrides require confirmation.
+- Shortcuts lists assigned apps first. Search also includes hidden helpers. Click a field, record a modified key combination, or clear it with Delete. Valid changes persist automatically. Common shortcut overrides require confirmation.
 - Launch, focus and minimize apps (Accessibility is needed for window operations). Spaces and multiple-window behavior still require testing on real Macs.
 - Custom website, file/folder, screenshot, window and existing Apple Shortcut actions.
-- Open the Keyboard Map from the menu bar or Control + Option + Space. It groups assignments by virtual key and filters by modifiers. The initial map uses a simplified US keyboard layout; international layouts and complete function-key coverage are future work.
-- Local, versioned JSON at `~/Library/Application Support/Hotkey/shortcuts.json`. No networking, polling, external dependencies or backend.
+- Open the Keyboard Map from the menu bar or Control + Option + Space. Hover over a shared key to preview its assignments or click to list them. Hold modifiers for exact matches, or select a combination from the menu to pin it. Click a shortcut to edit it or its app name to run it. The initial map uses a simplified US keyboard layout; international layouts and complete function-key coverage are future work.
+- Local, versioned JSON at `~/Library/Application Support/Hotkey/shortcuts.json`. No polling, external dependencies or backend.
+- Saving a new website action requests the site’s `/favicon.ico` in the background on a cache miss. The request excludes the page path, query, fragment and cookies and does not follow redirects. Thumbnails are cached in `~/Library/Caches/com.shashank.hotkey/WebsiteIcons`. Existing websites without cached icons use a globe. Opening the map and running a shortcut never trigger icon downloads.
 
 ## Brand assets
 
@@ -26,9 +27,9 @@ The packaging script generates the native multi-resolution ICNS from the PNG for
 ## Permissions
 
 On the first manual launch after this update, Launch at login is preselected.
-Continue applies the choice and opens Shortcuts. Closing setup leaves login
+Continue applies the choice and opens Keyboard Map. Closing setup leaves login
 registration unchanged and offers setup again on the next manual launch.
-Subsequent manual launches open Shortcuts. Login launches register shortcuts
+Subsequent manual launches open Keyboard Map. Login launches register shortcuts
 and stay in the menu bar without opening windows. Change this in Settings → General.
 
 Hotkey offers Accessibility (window controls) and Screen Recording
@@ -53,6 +54,8 @@ open .build/dev/Hotkey.app
 ```
 
 This builds only your Mac's native architecture in debug mode, reuses SwiftPM's incremental build cache, and creates an ad-hoc signed development app at a stable path. Quit Hotkey from the menu bar before rebuilding. Reopen the app after each build; SwiftUI code changes are not hot-reloaded. The app uses the same local configuration as the release app, so avoid running both simultaneously. Accessibility or other permissions may need to be granted again after rebuilding. For source-level debugging, open Package.swift in Xcode and run the Hotkey scheme.
+
+For performance testing, replace `--dev` with `--profile`. This uses release optimizations for the current Mac and writes to the same app path.
 
 ### Release-style builds
 

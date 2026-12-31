@@ -7,6 +7,8 @@ final class Hotkeys {
     private var handler: EventHandlerRef?
     private var refs: [UInt32: EventHotKeyRef] = [:]
     private var callbacks: [UInt32: () -> Void] = [:]
+    private var ids: [Chord: UInt32] = [:]
+    var onRecordingConflict: (() -> Void)?
     private var nextID: UInt32 = 1
     private var pressed = Set<UInt32>()
     private static let signature: OSType = 0x484F544B // HOTK
@@ -26,7 +28,17 @@ final class Hotkeys {
             let id = identifier.id
             let released = GetEventKind(event) == UInt32(kEventHotKeyReleased)
             if released { owner.pressed.remove(id) }
-            else if owner.pressed.insert(id).inserted { DispatchQueue.main.async { owner.callbacks[id]?() } }
+            else if owner.pressed.insert(id).inserted {
+                // A registered chord arrives through Carbon instead of the field editor.
+                if let conflict = owner.onRecordingConflict {
+                    conflict()
+                } else {
+                    DispatchQueue.main.async {
+                        guard owner.onRecordingConflict == nil else { return }
+                        owner.callbacks[id]?()
+                    }
+                }
+            }
             return noErr
         }, 2, &events, Unmanaged.passUnretained(self).toOpaque(), &handler)
         if status != noErr { handler = nil }
@@ -42,10 +54,23 @@ final class Hotkeys {
         guard result == noErr, let ref else {
             throw Failure("The shortcut is unavailable (macOS error \(result)). Choose another combination.")
         }
+        ids[chord] = id
         refs[id] = ref
         callbacks[id] = action
     }
-    func clear() {
+    func update(_ chord: Chord, action: @escaping () -> Void) {
+        if let id = ids[chord] { callbacks[id] = action }
+    }
+
+    func unregister(_ chord: Chord) {
+        guard let id = ids.removeValue(forKey: chord) else { return }
+        if let ref = refs.removeValue(forKey: id) { UnregisterEventHotKey(ref) }
+        callbacks[id] = nil
+        pressed.remove(id)
+    }
+
+    private func clear() {
+        ids.removeAll()
         refs.values.forEach { UnregisterEventHotKey($0) }
         refs.removeAll()
         callbacks.removeAll()

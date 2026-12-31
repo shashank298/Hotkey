@@ -41,8 +41,8 @@ private struct HotkeyMenu: View {
     @ObservedObject var model: HotkeyModel
 
     var body: some View {
-        Button("Shortcuts…") { model.showSettings() }
         Button("Keyboard Map") { model.showMap() }
+        Button("Shortcuts…") { model.showSettings() }
         Button("Permissions…") { model.showPermissions() }
         if let message = model.message {
             Divider()

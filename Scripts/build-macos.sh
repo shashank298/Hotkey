@@ -4,8 +4,8 @@ cd "$(dirname "$0")/.."
 [[ "$(uname -s)" == Darwin ]] || { echo "A Mac with Xcode is required." >&2; exit 1; }
 
 mode="${1:---release}"
-if [[ $# -gt 1 || ( "$mode" != --dev && "$mode" != --release ) ]]; then
-  echo "Usage: bash Scripts/build-macos.sh [--dev|--release]" >&2
+if [[ $# -gt 1 || ( "$mode" != --dev && "$mode" != --profile && "$mode" != --release ) ]]; then
+  echo "Usage: bash Scripts/build-macos.sh [--dev|--profile|--release]" >&2
   exit 2
 fi
 
@@ -57,17 +57,19 @@ PLIST
   codesign --verify --strict "$app"
 }
 
-if [[ "$mode" == --dev ]]; then
-  # Keep a native, incremental debug build in a stable application bundle.
+if [[ "$mode" == --dev || "$mode" == --profile ]]; then
+  # Both local builds use the same bundle path and user's configuration.
+  configuration=debug
+  if [[ "$mode" == --profile ]]; then configuration=release; fi
   app="$build_dir/dev/Hotkey.app"
   if pgrep -x Hotkey >/dev/null 2>&1; then
     echo "Quit Hotkey from the menu bar before rebuilding." >&2
     exit 1
   fi
-  swift build -c debug --product Hotkey
-  bin="$(swift build -c debug --show-bin-path)/Hotkey"
+  swift build -c "$configuration" --product Hotkey
+  bin="$(swift build -c "$configuration" --show-bin-path)/Hotkey"
   package_app "$bin" "$app"
-  echo "Development build ready. Run: open .build/dev/Hotkey.app"
+  echo "Native $configuration build ready. Run: open .build/dev/Hotkey.app"
   exit 0
 fi
 

@@ -18,10 +18,10 @@ final class HotkeyModel: ObservableObject {
     private let hotkeys = Hotkeys()
     private var store: ConfigurationStore?
     private var writable = false
-    private var recording = false
+    private var lastScan: Date?
     private var scanningApps = false
     private var settingsWindow: NSWindow?
-    private var mapWindow: NSWindow?
+    @Published var pane: Pane = .map
     private var permissionsWindow: NSWindow?
     private let setupKey = "completedLoginSetupV1"
     @Published private(set) var settingUp = false
@@ -37,28 +37,27 @@ final class HotkeyModel: ObservableObject {
         } catch {
             message = "Configuration could not be loaded. The existing file has been preserved. \(error.localizedDescription)"
         }
-        register(library)
+        registerInitialShortcuts()
     }
 
-    func refreshApps() {
+    func refreshApps(force: Bool = false) {
         // Called on opening settings, never during login.
         guard !scanningApps else { return }
+        if !force, let lastScan, Date().timeIntervalSince(lastScan) < 60 { return }
         scanningApps = true
         Task {
-            apps = await Task.detached(priority: .userInitiated) { InstalledApps.list() }.value
+            let result = await Task.detached(priority: .userInitiated) { InstalledApps.list() }.value
+            lastScan = Date()
+            if apps != result { apps = result }
             scanningApps = false
         }
     }
 
-    func beginRecording() {
-        guard !recording else { return }
-        recording = true
-        hotkeys.clear()
+    func beginRecording(onConflict: @escaping () -> Void) {
+        hotkeys.onRecordingConflict = onConflict
     }
     func endRecording() {
-        guard recording else { return }
-        recording = false
-        register(library)
+        hotkeys.onRecordingConflict = nil
     }
 
     func assign(app: InstalledApp, chord: Chord?) {
@@ -69,7 +68,7 @@ final class HotkeyModel: ObservableObject {
         } else if let chord {
             next.entries.append(BindingEntry(name: app.name, target: .application(app.id), chord: chord))
         } else { return }
-        apply(next, checking: chord)
+        apply(next, edited: next.entries.first { $0.target == .application(app.id) }?.id)
     }
 
     func assign(entry: BindingEntry, chord: Chord?) {
@@ -77,54 +76,83 @@ final class HotkeyModel: ObservableObject {
         guard let index = next.entries.firstIndex(where: { $0.id == entry.id }) else { return }
         if chord == nil, case .application = entry.target { next.entries.remove(at: index) }
         else { next.entries[index].chord = chord }
-        apply(next, checking: chord)
+        apply(next, edited: entry.id)
     }
     func add(_ entry: BindingEntry) -> Bool {
         var next = library
         next.entries.append(entry)
-        return apply(next, checking: entry.chord)
+        guard apply(next) else { return false }
+        if case .website(let url) = entry.target {
+            Task(priority: .utility) {
+                if await WebsiteIcons.shared.fetchIfMissing(url) {
+                    NotificationCenter.default.post(name: .websiteIconSaved, object: url)
+                }
+            }
+        }
+        return true
     }
     func remove(_ entry: BindingEntry) {
         var next = library
         next.entries.removeAll { $0.id == entry.id }
-        apply(next, checking: nil)
+        apply(next)
     }
 
-    @discardableResult private func apply(_ next: Library, checking chord: Chord?) -> Bool {
+    @discardableResult private func apply(_ next: Library, edited: UUID? = nil) -> Bool {
         guard writable, let store else { message = "Configuration is unavailable; no changes were saved."; return false }
+        var staged: [Chord] = []
         do {
-            try next.validated()
-            recording = false
-            register(next)
-            if let chord, let entry = next.entries.first(where: { $0.chord == chord }),
-               let error = unavailable[entry.id] { throw Failure(error) }
+            _ = try next.validated()
+            // Retry an unavailable shortcut only when the user edits that binding.
+            var previous = library
+            if let edited, unavailable[edited] != nil,
+               next.entries.contains(where: { $0.id == edited && $0.chord != nil }) {
+                previous.entries.removeAll { $0.id == edited }
+            } else if next == library {
+                return true
+            }
+            let delta = RegistrationDelta(previous: previous, next: next)
+            // Keep previous registrations live until both registration and saving succeed.
+            for entry in delta.added {
+                guard let key = entry.chord else { continue }
+                try hotkeys.register(key) { [weak self] in self?.execute(entry) }
+                staged.append(key)
+            }
             try store.save(next)
+            for entry in delta.updated {
+                if let key = entry.chord {
+                    hotkeys.update(key) { [weak self] in self?.execute(entry) }
+                }
+            }
+            for key in delta.removed { hotkeys.unregister(key) }
+            if !unavailable.isEmpty {
+                let retained = unavailable.filter { !delta.changedIDs.contains($0.key) }
+                if retained != unavailable { unavailable = retained }
+            }
             library = next
-            message = nil
+            if message != nil { message = nil }
             return true
         } catch {
-            register(library)
+            for key in staged { hotkeys.unregister(key) }
             message = error.localizedDescription
             return false
         }
     }
 
-    private func register(_ config: Library) {
-        hotkeys.clear()
-        unavailable = [:]
-        guard !recording else { return }
+    private func registerInitialShortcuts() {
         do { try hotkeys.register(.mapShortcut) { [weak self] in self?.showMap() } }
         catch { message = "Keyboard Map shortcut unavailable. Open it from the menu bar." }
-        for entry in config.entries {
+        var failures: [UUID: String] = [:]
+        for entry in library.entries {
             guard let chord = entry.chord else { continue }
             do {
                 try hotkeys.register(chord) { [weak self] in self?.execute(entry) }
-            } catch { unavailable[entry.id] = error.localizedDescription }
+            } catch { failures[entry.id] = error.localizedDescription }
         }
+        if !failures.isEmpty { unavailable = failures }
     }
 
     func execute(_ entry: BindingEntry) {
-        mapWindow?.close()
+        if pane == .map { settingsWindow?.orderOut(nil) }
         Task {
             do { try await Actions.execute(entry.target) }
             catch { message = error.localizedDescription }
@@ -152,35 +180,28 @@ final class HotkeyModel: ObservableObject {
         return window
     }
 
-    func showSettings() {
-        refreshApps()
+    func showSettings() { present(.shortcuts) }
+    func showMap() { present(.map) }
+
+    private func present(_ destination: Pane) {
+        if pane != destination { pane = destination }
+        if destination == .shortcuts { refreshApps() }
         refreshPermissions()
         if settingsWindow == nil {
             settingsWindow = makeWindow(title: "Hotkey",
-                                        size: NSSize(width: 860, height: 560),
-                                        minimumSize: NSSize(width: 720, height: 460),
+                                        size: NSSize(width: 1000, height: 660),
+                                        minimumSize: NSSize(width: 800, height: 510),
                                         rootView: PreferencesView(model: self))
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    func showMap() {
-        if mapWindow == nil {
-            mapWindow = makeWindow(title: "Keyboard Map",
-                                   size: NSSize(width: 800, height: 460),
-                                   minimumSize: NSSize(width: 720, height: 420),
-                                   rootView: KeyboardMapView(model: self))
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        mapWindow?.makeKeyAndOrderFront(nil)
-    }
-
     func launch(atLogin: Bool) {
         // The model has already registered saved shortcuts, including at login.
         switch LaunchMode(atLogin: atLogin, completedSetup: UserDefaults.standard.bool(forKey: setupKey)) {
         case .background: return
-        case .shortcuts: showSettings()
+        case .keyboardMap: showMap()
         case .setup:
             settingUp = true
             showPermissions()
@@ -215,13 +236,16 @@ final class HotkeyModel: ObservableObject {
             settingUp = false
         }
         permissionsWindow?.close()
-        if initial { showSettings() }
+        if initial { showMap() }
     }
 
     func refreshPermissions() {
-        loginStatus = SMAppService.mainApp.status
-        accessibility = AXIsProcessTrusted()
-        screenRecording = CGPreflightScreenCaptureAccess()
+        let status = SMAppService.mainApp.status
+        let trusted = AXIsProcessTrusted()
+        let capture = CGPreflightScreenCaptureAccess()
+        if loginStatus != status { loginStatus = status }
+        if accessibility != trusted { accessibility = trusted }
+        if screenRecording != capture { screenRecording = capture }
     }
     func setLogin(_ enabled: Bool) {
         do {

@@ -10,6 +10,6 @@ final class LaunchModeTests: XCTestCase {
 
     func testManualLaunch() {
         XCTAssertEqual(LaunchMode(atLogin: false, completedSetup: false), .setup)
-        XCTAssertEqual(LaunchMode(atLogin: false, completedSetup: true), .shortcuts)
+        XCTAssertEqual(LaunchMode(atLogin: false, completedSetup: true), .keyboardMap)
     }
 }
