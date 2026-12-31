@@ -67,7 +67,7 @@ struct PreferencesView: View {
         }
         // Keep the control in the window toolbar even when the sidebar is hidden.
         .toolbar {
-            if #available(macOS 14.0, *) {
+            if #available(macOS 14.5, *) {
                 ToolbarItem(placement: .navigation) {
                     Button {
                         withAnimation {
@@ -124,7 +124,7 @@ private extension ToolbarContent {
 
 private struct RemoveDefaultSidebarToggle: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(macOS 14.0, *) {
+        if #available(macOS 14.5, *) {
             content.toolbar(removing: .sidebarToggle)
         } else {
             // Ventura provides its own toggle and cannot remove it via SwiftUI.

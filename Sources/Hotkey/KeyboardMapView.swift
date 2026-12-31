@@ -144,7 +144,12 @@ struct KeyboardMapView: View {
     private func key(_ code: UInt32, matches: [BindingEntry]) -> some View {
         let mask = masks[code]
         let title = mask.map { Chord(0, $0).modifierLabel } ?? symbols[code] ?? keyLabel(code)
-        let selected = mask.map { modifiers & $0 != 0 } ?? (selection == code)
+        let selected: Bool
+        if let mask {
+            selected = (modifiers & mask) != 0
+        } else {
+            selected = selection == code
+        }
         return Button {
             hover = nil
             preview = nil
