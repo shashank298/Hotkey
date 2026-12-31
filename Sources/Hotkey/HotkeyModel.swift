@@ -78,11 +78,18 @@ final class HotkeyModel: ObservableObject {
         else { next.entries[index].chord = chord }
         apply(next, edited: entry.id)
     }
-    func add(_ entry: BindingEntry) -> Bool {
+    func saveAction(_ entry: BindingEntry, replacing original: BindingEntry?) -> Bool {
         var next = library
-        next.entries.append(entry)
-        guard apply(next) else { return false }
+        if let original {
+            do { try next.changeCustomAction(original, to: entry) }
+            catch { message = error.localizedDescription; return false }
+        } else {
+            next.entries.append(entry)
+        }
+        guard apply(next, edited: original?.id) else { return false }
         if case .website(let url) = entry.target {
+            if let original, case .website(let previous) = original.target,
+               Library.faviconURL(for: previous) == Library.faviconURL(for: url) { return true }
             Task(priority: .utility) {
                 if await WebsiteIcons.shared.fetchIfMissing(url) {
                     NotificationCenter.default.post(name: .websiteIconSaved, object: url)
@@ -93,7 +100,8 @@ final class HotkeyModel: ObservableObject {
     }
     func remove(_ entry: BindingEntry) {
         var next = library
-        next.entries.removeAll { $0.id == entry.id }
+        do { try next.changeCustomAction(entry, to: nil) }
+        catch { message = error.localizedDescription; return }
         apply(next)
     }
 

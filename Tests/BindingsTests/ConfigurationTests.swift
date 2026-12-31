@@ -88,3 +88,26 @@ extension ConfigurationTests {
         XCTAssertTrue(delta.updated.isEmpty)
     }
 }
+
+extension ConfigurationTests {
+    func testCustomEditClearAndDeleteAreDistinct() throws {
+        let first = entry(8), other = entry(9)
+        var library = Library()
+        library.entries = [first, other]
+        let original = library
+        var edited = first
+        edited.target = .website(URL(string: "https://example.org/updated")!)
+        try library.changeCustomAction(first, to: edited)
+        XCTAssertEqual(library.entries, [edited, other])
+        XCTAssertEqual(RegistrationDelta(previous: original, next: library).updated, [edited])
+        XCTAssertThrowsError(try library.changeCustomAction(first, to: nil))
+        var cleared = edited
+        cleared.chord = nil
+        try library.changeCustomAction(edited, to: cleared)
+        XCTAssertEqual(library.entries, [cleared, other])
+        try library.changeCustomAction(cleared, to: nil)
+        XCTAssertEqual(library.entries, [other])
+        XCTAssertEqual(RegistrationDelta(previous: original, next: library).removed, [Chord(8, 256)])
+        XCTAssertThrowsError(try library.changeCustomAction(cleared, to: edited))
+    }
+}

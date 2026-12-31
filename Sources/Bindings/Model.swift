@@ -57,6 +57,22 @@ public struct Library: Codable, Equatable {
     public var version = 1
     public var entries: [BindingEntry] = []
     public init() {}
+    // An unassigned action is still a saved entry. Only deletion removes the row.
+    public mutating func changeCustomAction(_ original: BindingEntry, to replacement: BindingEntry?) throws {
+        guard let index = entries.firstIndex(where: { $0.id == original.id }),
+              entries[index] == original else {
+            throw Failure("This action changed. Reopen it to edit the latest version.")
+        }
+        if case .application = original.target { throw Failure("Use Apps to edit an application.") }
+        if let replacement {
+            guard replacement.id == original.id else { throw Failure("Invalid action ID.") }
+            if case .application = replacement.target { throw Failure("Use Apps to assign an application.") }
+            entries[index] = replacement
+        } else {
+            entries.remove(at: index)
+        }
+    }
+
     public func validated() throws -> Self {
         guard version == 1 else { throw Failure("Unsupported library version.") }
         var keys = Set<Chord>()

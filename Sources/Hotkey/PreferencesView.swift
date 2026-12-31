@@ -196,6 +196,8 @@ private struct ShortcutsView: View {
     @State private var custom = false
     @State private var search = ""
     @State private var adding = false
+    @State private var editing: BindingEntry?
+    @State private var deleting: BindingEntry?
 
     private func matches(_ name: String) -> Bool {
         search.isEmpty || name.localizedCaseInsensitiveContains(search)
@@ -225,7 +227,14 @@ private struct ShortcutsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if !custom { model.refreshApps() }
         }
-        .sheet(isPresented: $adding) { AddActionView(model: model) }
+        .sheet(isPresented: $adding) { ActionEditor(model: model) }
+        .sheet(item: $editing) { entry in ActionEditor(model: model, original: entry) }
+        .alert(item: $deleting) { entry in
+            Alert(title: Text("Delete “\(entry.name)”?"),
+                  message: Text("This removes the action and its shortcut from Hotkey. The original file or workflow stays untouched."),
+                  primaryButton: .destructive(Text("Delete")) { model.remove(entry) },
+                  secondaryButton: .cancel())
+        }
         .onChange(of: custom) { _ in search = "" }
     }
 
@@ -240,7 +249,14 @@ private struct ShortcutsView: View {
         }
         ForEach(entries) { entry in
             entryRow(entry)
-                .contextMenu { Button("Remove", role: .destructive) { model.remove(entry) } }
+                .contextMenu {
+                    Button("Edit Action…") { editing = entry }
+                    if entry.chord != nil {
+                        Button("Clear Shortcut") { model.assign(entry: entry, chord: nil) }
+                    }
+                    Divider()
+                    Button("Delete Action…", role: .destructive) { deleting = entry }
+                }
         }
     }
 
@@ -290,7 +306,19 @@ private struct ShortcutsView: View {
             if let warning = model.unavailable[entry.id] {
                 Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help(warning)
             }
-            ShortcutInput(model: model, chord: entry.chord) { model.assign(entry: entry, chord: $0) }
+            HStack(spacing: 0) {
+                ShortcutInput(model: model, chord: entry.chord) { model.assign(entry: entry, chord: $0) }
+                if custom {
+                    Button { editing = entry } label: {
+                        Image(systemName: "pencil").frame(width: 22, height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Edit action").accessibilityLabel("Edit " + entry.name)
+                    Button(role: .destructive) { deleting = entry } label: {
+                        Image(systemName: "trash").frame(width: 22, height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Delete action").accessibilityLabel("Delete " + entry.name)
+                }
+            }
         }.shortcutRow()
     }
 }
@@ -318,7 +346,8 @@ private enum ActionChoice: String, CaseIterable, Identifiable {
          appleShortcut = "Run Apple Shortcut", window = "Window action"
     var id: Self { self }
 }
-private struct AddActionView: View {
+private struct ActionEditor: View {
+    let original: BindingEntry?
     @ObservedObject var model: HotkeyModel
     @Environment(\.dismiss) private var dismiss
     @State private var choice: ActionChoice = .website
@@ -330,20 +359,48 @@ private struct AddActionView: View {
     @State private var chord: Chord?
     @State private var error: String?
 
+    init(model: HotkeyModel, original: BindingEntry? = nil) {
+        self.model = model
+        self.original = original
+        guard let original else { return }
+        _chord = State(initialValue: original.chord)
+        switch original.target {
+        case .website(let site):
+            _url = State(initialValue: site.absoluteString)
+            _name = State(initialValue: original.name == site.host ? "" : original.name)
+        case .item:
+            _choice = State(initialValue: .file)
+        case .screenshot(let destination):
+            _choice = State(initialValue: destination == .desktop ? .save : .copy)
+        case .shortcut(let title):
+            _choice = State(initialValue: .appleShortcut)
+            _workflow = State(initialValue: title)
+        case .window(let action):
+            _choice = State(initialValue: .window)
+            _windowAction = State(initialValue: action)
+        case .application: break
+        }
+    }
+
+    private var existingFile: BindingEntry? {
+        guard let original, case .item = original.target else { return nil }
+        return original
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Add Action").font(.title3.weight(.semibold))
+            Text(original == nil ? "Add Action" : "Edit Action").font(.title3.weight(.semibold))
             Form {
                 Picker("Action", selection: $choice) { ForEach(ActionChoice.allCases) { Text($0.rawValue).tag($0) } }
                 switch choice {
                 case .website:
                     TextField("URL", text: $url, prompt: Text("https://example.com"))
                     TextField("Name (optional)", text: $name)
-                    Text("Hotkey requests the site’s icon once when you save.")
+                    Text("Hotkey may request an icon when you save a new site.")
                         .font(.caption).foregroundStyle(.secondary)
                 case .file:
                     HStack {
-                        Text(selected?.lastPathComponent ?? "Select a file or folder")
+                        Text(selected?.lastPathComponent ?? existingFile?.name ?? "Select a file or folder")
                         Spacer()
                         Button("Choose…") { chooseFile() }
                     }
@@ -366,7 +423,8 @@ private struct AddActionView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add") { add() }.disabled(chord == nil)
+                Button(original == nil ? "Add" : "Save") { save() }
+                    .disabled(original == nil && chord == nil)
             }
         }.padding(20).frame(width: 420)
     }
@@ -377,8 +435,7 @@ private struct AddActionView: View {
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK { selected = panel.url }
     }
-    private func add() {
-        guard let chord else { return }
+    private func save() {
         do {
             let target: Target
             let title: String
@@ -386,11 +443,16 @@ private struct AddActionView: View {
             case .website:
                 guard let valid = Library.website(url) else { throw Failure("Enter a valid HTTP or HTTPS URL.") }
                 target = .website(valid)
-                title = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (valid.host ?? url) : name
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                title = trimmed.isEmpty ? (valid.host ?? url) : trimmed
             case .file:
-                guard let selected else { throw Failure("Choose a file or folder.") }
-                target = .item(try selected.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil))
-                title = selected.lastPathComponent
+                if let selected {
+                    target = .item(try selected.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil))
+                    title = selected.lastPathComponent
+                } else if let existingFile {
+                    target = existingFile.target
+                    title = existingFile.name
+                } else { throw Failure("Choose a file or folder.") }
             case .appleShortcut:
                 guard !workflow.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure("Enter an existing Apple Shortcut name.") }
                 target = .shortcut(workflow)
@@ -399,7 +461,8 @@ private struct AddActionView: View {
             case .copy: target = .screenshot(.clipboard); title = choice.rawValue
             case .window: target = .window(windowAction); title = windowAction.rawValue
             }
-            if model.add(BindingEntry(name: title, target: target, chord: chord)) { dismiss() }
+            let entry = BindingEntry(id: original?.id ?? UUID(), name: title, target: target, chord: chord)
+            if model.saveAction(entry, replacing: original) { dismiss() }
             else { error = model.message }
         } catch { self.error = error.localizedDescription }
     }

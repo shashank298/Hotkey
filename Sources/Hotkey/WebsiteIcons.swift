@@ -4,6 +4,13 @@ import Foundation
 import ImageIO
 import SwiftUI
 
+private extension URL {
+    var usesLocalXIcon: Bool {
+        guard let site = host?.lowercased() else { return false }
+        return ["x.com", "twitter.com"].contains { site == $0 || site.hasSuffix("." + $0) }
+    }
+}
+
 extension Notification.Name {
     static let websiteIconSaved = Notification.Name("Hotkey.websiteIconSaved")
 }
@@ -54,7 +61,8 @@ actor WebsiteIcons {
 
     // Called only after a new website action has been persisted.
     func fetchIfMissing(_ url: URL) async -> Bool {
-        guard let origin = Library.faviconURL(for: url), let directory, let path = file(origin),
+        guard !url.usesLocalXIcon, let origin = Library.faviconURL(for: url),
+              let directory, let path = file(origin),
               cached(url) == nil, loading.insert(origin).inserted else { return false }
         defer { loading.remove(origin) }
         let config = URLSessionConfiguration.ephemeral
@@ -94,7 +102,17 @@ struct WebsiteIcon: View {
 
     var body: some View {
         Group {
-            if let image {
+            if url.usesLocalXIcon {
+                GeometryReader { bounds in
+                    let side = min(bounds.size.width, bounds.size.height)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: side * 0.22).fill(Color.black)
+                        Text("𝕏").font(.system(size: side * 0.80)).foregroundStyle(Color.white)
+                    }
+                    .overlay(RoundedRectangle(cornerRadius: side * 0.22).strokeBorder(Color.white.opacity(0.24)))
+                    .frame(width: side, height: side)
+                }
+            } else if let image {
                 Image(decorative: image, scale: 2).resizable().scaledToFit()
             } else {
                 Image(systemName: "globe").resizable().scaledToFit().foregroundStyle(Color.accentColor)
@@ -106,6 +124,7 @@ struct WebsiteIcon: View {
             }
         }
         .task(id: revision) {
+            guard !url.usesLocalXIcon else { return }
             let result = await WebsiteIcons.shared.cached(url)
             if !Task.isCancelled { image = result }
         }
