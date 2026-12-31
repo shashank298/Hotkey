@@ -23,8 +23,8 @@ struct PreferencesView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             VStack(spacing: 4) {
-                sidebarItem(.shortcuts)
                 sidebarItem(.map)
+                sidebarItem(.shortcuts)
                 Spacer()
                 sidebarItem(.settings)
                 sidebarItem(.about)
