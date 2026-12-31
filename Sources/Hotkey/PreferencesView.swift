@@ -31,7 +31,7 @@ struct PreferencesView: View {
             }
             .padding(10)
             .navigationTitle("Hotkey")
-            .navigationSplitViewColumnWidth(min: 178, ideal: 190, max: 220)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 214, max: 244)
             .modifier(RemoveDefaultSidebarToggle())
         } detail: {
             VStack(alignment: .leading, spacing: 12) {
@@ -94,7 +94,7 @@ struct PreferencesView: View {
         Button { model.pane = pane } label: {
             HStack(spacing: 9) {
                 Image(systemName: pane.icon).frame(width: 20)
-                Text(pane.rawValue).lineLimit(1)
+                Text(pane.rawValue).lineLimit(1).layoutPriority(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10).frame(height: 34)

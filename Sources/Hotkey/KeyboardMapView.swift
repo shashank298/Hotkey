@@ -178,7 +178,7 @@ struct KeyboardMapView: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
-        .buttonStyle(KeycapStyle(selected: selected))
+        .buttonStyle(KeycapStyle(selected: selected, assigned: !matches.isEmpty))
         .disabled(code == 57 || code == 63)
         .onHover { inside in
             if inside && matches.count > 1 { hover = code }
@@ -235,6 +235,7 @@ private struct PreviewAnchor: PreferenceKey {
 
 private struct KeycapStyle: ButtonStyle {
     let selected: Bool
+    let assigned: Bool
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
@@ -242,11 +243,12 @@ private struct KeycapStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         let base = scheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.93)
         let tint = Color.accentColor
+        let outline = assigned ? tint.opacity(0.65) : Color.primary.opacity(0.10)
         return configuration.label
             .foregroundStyle(Color.primary)
             .background(LinearGradient(colors: [base, base.opacity(0.72)], startPoint: .top, endPoint: .bottom), in: shape)
             .overlay(shape.fill(tint.opacity(selected ? 0.24 : hovering ? 0.08 : 0)).allowsHitTesting(false))
-            .overlay(shape.strokeBorder(selected || hovering ? tint : Color.primary.opacity(0.10),
+            .overlay(shape.strokeBorder(selected || hovering ? tint : outline,
                                         lineWidth: selected ? 2 : 1))
             .shadow(color: .black.opacity(0.16), radius: 0.6, y: configuration.isPressed ? 0 : 1.5)
             .offset(y: configuration.isPressed ? 1 : 0)
