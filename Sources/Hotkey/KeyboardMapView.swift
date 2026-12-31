@@ -51,6 +51,7 @@ struct KeyboardMapView: View {
                 .zIndex(1)
             details(map)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(6)
         .background(ModifierMonitor(onChange: { if held != $0 { held = $0 } }))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
@@ -83,8 +84,8 @@ struct KeyboardMapView: View {
                             Group {
                                 if code == 126 {
                                     VStack(spacing: 2) {
-                                        mappedKey(126, map)
-                                        mappedKey(125, map)
+                                        mappedKey(126, map).frame(height: (height - 2) / 2)
+                                        mappedKey(125, map).frame(height: (height - 2) / 2)
                                     }
                                 } else {
                                     mappedKey(code, map)
@@ -97,7 +98,8 @@ struct KeyboardMapView: View {
                 }
             }.padding(10)
         }
-        .frame(minHeight: 218, idealHeight: 266, maxHeight: 300)
+        // Only the results scroll. Changing filters must never move the keys.
+        .frame(height: 266)
         .background(Color.black.opacity(scheme == .dark ? 0.27 : 0.07), in: RoundedRectangle(cornerRadius: 15))
         .overlay(RoundedRectangle(cornerRadius: 15).stroke(.primary.opacity(0.11)))
         .overlayPreferenceValue(PreviewAnchor.self) { anchor in
@@ -144,12 +146,7 @@ struct KeyboardMapView: View {
     private func key(_ code: UInt32, matches: [BindingEntry]) -> some View {
         let mask = masks[code]
         let title = mask.map { Chord(0, $0).modifierLabel } ?? symbols[code] ?? keyLabel(code)
-        let selected: Bool
-        if let mask {
-            selected = (modifiers & mask) != 0
-        } else {
-            selected = selection == code
-        }
+        let activeModifier = (modifiers & (mask ?? 0)) != 0
         return Button {
             hover = nil
             preview = nil
@@ -157,7 +154,7 @@ struct KeyboardMapView: View {
             else { selection = selection == code ? nil : code }
         } label: {
             ZStack(alignment: .bottomTrailing) {
-                Text(title).font(.system(size: matches.isEmpty ? 12 : 10, weight: .medium))
+                Text(title).font(.system(size: 11, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .padding(.horizontal, 4).padding(.top, 2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
@@ -166,7 +163,17 @@ struct KeyboardMapView: View {
                     let size: CGFloat = code == 125 || code == 126 ? 11 : (matches.count == 1 ? 19 : 15)
                     HStack(spacing: -5) {
                         ForEach(Array(matches.prefix(2))) { entry in
-                            MapIcon(entry: entry).frame(width: size, height: size)
+                            MapIcon(entry: entry)
+                                .frame(width: size, height: size)
+                                .overlay {
+                                    switch entry.target {
+                                    case .application, .website:
+                                        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                                            .stroke(Color.accentColor.opacity(0.75), lineWidth: 1)
+                                    default:
+                                        EmptyView()
+                                    }
+                                }
                         }
                     }.padding(3)
                     if matches.count > 2 {
@@ -178,7 +185,7 @@ struct KeyboardMapView: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
-        .buttonStyle(KeycapStyle(selected: selected, assigned: !matches.isEmpty))
+        .buttonStyle(KeycapStyle(activeModifier: activeModifier))
         .disabled(code == 57 || code == 63)
         .onHover { inside in
             if inside && matches.count > 1 { hover = code }
@@ -197,16 +204,15 @@ struct KeyboardMapView: View {
                 Button("Show all") { pinned = 0; selection = nil }.buttonStyle(.link)
             }
         }
-        if list.isEmpty {
-            HStack {
-                Text(map.combinations.isEmpty ? "Add your first shortcut to see it here." :
-                     "No shortcuts match this selection.").foregroundStyle(.secondary)
-                Spacer()
-                Button("Open Shortcuts") { model.showSettings() }
-            }.padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
-            Spacer(minLength: 0)
-        } else {
-            ScrollView {
+        ScrollView {
+            if list.isEmpty {
+                HStack {
+                    Text(map.combinations.isEmpty ? "Add your first shortcut to see it here." :
+                         "No shortcuts match this selection.").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Shortcuts") { model.showSettings() }
+                }.padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+            } else {
                 LazyVStack(spacing: 0) {
                     ForEach(list) { entry in
                         HStack(spacing: 10) {
@@ -221,8 +227,10 @@ struct KeyboardMapView: View {
                         }.shortcutRow()
                     }
                 }
-            }.frame(minHeight: 48).clipShape(RoundedRectangle(cornerRadius: 10))
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -234,25 +242,19 @@ private struct PreviewAnchor: PreferenceKey {
 }
 
 private struct KeycapStyle: ButtonStyle {
-    let selected: Bool
-    let assigned: Bool
+    let activeModifier: Bool
     @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         let base = scheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.93)
         let tint = Color.accentColor
-        let outline = assigned ? tint.opacity(0.65) : Color.primary.opacity(0.10)
         return configuration.label
             .foregroundStyle(Color.primary)
             .background(LinearGradient(colors: [base, base.opacity(0.72)], startPoint: .top, endPoint: .bottom), in: shape)
-            .overlay(shape.fill(tint.opacity(selected ? 0.24 : hovering ? 0.08 : 0)).allowsHitTesting(false))
-            .overlay(shape.strokeBorder(selected || hovering ? tint : outline,
-                                        lineWidth: selected ? 2 : 1))
-            .shadow(color: .black.opacity(0.16), radius: 0.6, y: configuration.isPressed ? 0 : 1.5)
-            .offset(y: configuration.isPressed ? 1 : 0)
-            .onHover { hovering = $0 }
+            .overlay(shape.fill(tint.opacity(activeModifier ? 0.24 : 0)).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 1))
+            .shadow(color: .black.opacity(0.16), radius: 0.6, y: 1.5)
     }
 }
 
